@@ -69,6 +69,11 @@ validate() {
 	return 1
 }
 
+# The bridge's Deployment alone.
+render_bridge_deployment() {
+	render "${secret[@]}" "$@" --show-only templates/deployment.yaml
+}
+
 # The notification service's Deployment alone, next to the bridge.
 render_notification_deployment() {
 	render "${secret[@]}" "${notification_secret[@]}" "$@" \
@@ -618,6 +623,44 @@ for name in "${platform_secrets[@]}"; do
 	expect "platform $name outside the environment" \
 		"$(render "${platform[@]}" --set "platform.secretEnv.$name=x" | grep -c "^ *- name: $name\$" || true)" '0'
 done
+
+# A Postgres with an authority of its own, as a managed one has, is trusted where the values name
+# the Secret or the ConfigMap that holds its certificate: each Deployment mounts the file and sets
+# the variable that has Node trust it, so that a DATABASE_URL that ends with ?sslmode=verify-full
+# connects. The platform runs each bridge with an environment of its own, to which the variables
+# that start with BRIDGE_ go, so that it sets the variable there too. Without a name, none of it
+# renders.
+postgres_ca=(--set postgresCa.secretName=database-ca)
+postgres_ca_file='"/etc/postgres-ca/ca.crt"'
+for deployment in bridge notification platform; do
+	renderer="render_${deployment}_deployment"
+	expect "$deployment without an authority for Postgres" \
+		"$("$renderer" | grep -c 'postgres-ca\|NODE_EXTRA_CA_CERTS' || true)" '0'
+	expect "$deployment authority for Postgres from a Secret" \
+		"$("$renderer" "${postgres_ca[@]}" |
+			sed -n 's/^ *mountPath: //p; s/^ *readOnly: //p; s/^ *secretName: //p; s/^ *- key: //p; s/^ *path: ca.crt$/ca.crt/p' |
+			tr -d '"' | tr '\n' ' ')" \
+		'/etc/postgres-ca true database-ca ca.crt ca.crt '
+	expect "$deployment authority for Postgres from a ConfigMap" \
+		"$("$renderer" --set postgresCa.configMapName=database-ca --set postgresCa.key=root.pem |
+			sed -n 's/^ *secretName: /Secret /p; s/^ *- key: //p; s/^ *path: ca.crt$/ca.crt/p; /^ *configMap:$/{n;s/^ *name: /ConfigMap /p;}' |
+			tr -d '"' | tr '\n' ' ')" \
+		'ConfigMap database-ca root.pem ca.crt '
+	"$renderer" "${postgres_ca[@]}" | validate
+done
+expect 'bridge authority for Postgres trusted by Node' \
+	"$(env_value NODE_EXTRA_CA_CERTS "${postgres_ca[@]}")" "$postgres_ca_file"
+expect 'notification service authority for Postgres trusted by Node' \
+	"$(notification_env_value NODE_EXTRA_CA_CERTS "${postgres_ca[@]}")" "$postgres_ca_file"
+expect 'platform authority for Postgres trusted by Node' \
+	"$(platform_env_value NODE_EXTRA_CA_CERTS "${postgres_ca[@]}")" "$postgres_ca_file"
+expect 'platform bridges authority for Postgres trusted by Node' \
+	"$(platform_env_value BRIDGE_NODE_EXTRA_CA_CERTS "${postgres_ca[@]}")" "$postgres_ca_file"
+expect_refusal 'authority for Postgres from a Secret and a ConfigMap' \
+	'postgresCa.secretName or postgresCa.configMapName' \
+	"${secret[@]}" "${postgres_ca[@]}" --set postgresCa.configMapName=database-ca
+expect_refusal 'authority for Postgres without a key' 'postgresCa.key names the key' \
+	"${secret[@]}" "${postgres_ca[@]}" --set postgresCa.key=
 
 # Prometheus gets no target and no alert unless the values ask for them, since a cluster without its
 # operator refuses these kinds. Asked for, each carries the label its operator selects by, and the

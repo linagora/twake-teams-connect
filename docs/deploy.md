@@ -103,7 +103,16 @@ The chart runs one bridge process at a time, as non-root, on a read-only root fi
 
 The bridge, the notification service and the platform run on a Postgres that a provider manages, OVHcloud's for example: its clients connect through TLS, and its admin role is not a superuser. On 2026-12-29, on a local Postgres 17.11 that refused connections in clear and gave such a role, the notification service's migrations passed, as did the creation of a bridge's database by the platform, its migrations and its deletion.
 
-- **TLS**: each `postgres://` URL ends with `?sslmode=require`, without which the services connect in clear. It encrypts the connection and does not check the server's certificate. `?sslmode=verify-full&sslrootcert=<path>` checks it against the provider's authority, whose file the chart has no mount for. The platform gives the bridges the options of `PLATFORM_DATABASE_ADMIN_URL`.
+- **TLS**: each `postgres://` URL ends with `?sslmode=require`, without which the services connect in clear. It encrypts the connection and does not check the server's certificate. `?sslmode=verify-full` checks the certificate's chain against the authorities that Node trusts, and the server's name against the host of the URL. The platform gives the bridges the options of `PLATFORM_DATABASE_ADMIN_URL`, `sslmode` included.
+- **The provider's authority**: `verify-full` accepts the certificate of a provider whose authority is its own, which Node does not know, once the services trust that authority. Put the authority's certificate, as a PEM file, in a Secret or a ConfigMap of the release's namespace, and name it in the values, as `postgresCa.secretName` or as `postgresCa.configMapName` (one of the two), with the key that holds the file:
+
+  ```yaml
+  postgresCa:
+    secretName: database-ca
+    key: ca.crt
+  ```
+
+  The bridge, the notification service and the platform mount the file at `/etc/postgres-ca/ca.crt` and set `NODE_EXTRA_CA_CERTS` to it. The platform sets `BRIDGE_NODE_EXTRA_CA_CERTS` too: it starts each bridge with the platform's settings that begin with `BRIDGE_`, without that prefix, and with none of its own variables. While neither name is set, nothing is mounted or set. Node reads the file once, as a process starts (`NODE_EXTRA_CA_CERTS` in the command-line manual that Node 24.21.0 ships, read 2026-12-31), so roll the Deployments out after the file changes, and it trusts the authority for every TLS connection of these processes, Microsoft's included, not for Postgres alone. A URL that names a file itself, `?sslmode=verify-full&sslrootcert=<path>`, has the database connection alone trust it, with no variable, for a file that the deployment mounts by other means. `test/postgres-connections.test.ts` connects to a Postgres whose certificate a test authority signed, each of these ways.
 - **The admin role**: OVHcloud's `avnadmin` has `CREATEDB` and `CREATEROLE`, and is not a superuser ([Configure incoming connections](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_07_prepare_for_incoming_connections/guide.en-gb.md), OVHcloud, read 2026-12-29). That is all the platform asks for. By hand, such a role joins the new role before it makes it a database's owner, which Postgres 16 and later refuse otherwise:
 
   ```sql

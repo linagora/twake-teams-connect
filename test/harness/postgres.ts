@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -10,6 +10,7 @@ import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { z } from 'zod';
 
 import type { LinkKind } from '../../src/notices.js';
+import type { TestAuthority } from './certificates.js';
 import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
 
@@ -64,6 +65,47 @@ export async function startPostgres(): Promise<PostgresServer> {
 		POSTGRES_IMAGE,
 		'-c',
 		`max_connections=${String(MAX_CONNECTIONS)}`
+	]);
+	const port = await container.fetchHostPort(5432);
+	const adminUrl = `postgres://postgres:${password}@127.0.0.1:${port}/postgres`;
+	await waitUntil(() => canQuery(adminUrl), 'Postgres to accept connections', {
+		timeoutMs: 60_000
+	});
+	return { adminUrl, container };
+}
+
+// Where the server's certificate and key go in the container: Postgres refuses a key that is not
+// its own user's or that others may read, and the folder they come from belongs to the machine's
+// user, so the container's start copies them first, then runs the image's own entrypoint.
+const TLS_DIRECTORY = '/var/lib/postgresql/tls';
+
+// A Postgres that serves TLS with the certificate that an authority of its own signed, as a managed
+// one does. It still takes a connection in clear, which the harness checks its readiness with.
+export async function startPostgresWithTls(authority: TestAuthority): Promise<PostgresServer> {
+	const password = randomUUID();
+	const certificate = basename(authority.serverCertificateFile);
+	const key = basename(authority.serverKeyFile);
+	const container = await runContainer([
+		'--publish',
+		'127.0.0.1::5432',
+		'--env',
+		`POSTGRES_PASSWORD=${password}`,
+		'--tmpfs',
+		'/var/lib/postgresql/data',
+		'--volume',
+		`${authority.directory}:/authority:ro`,
+		'--entrypoint',
+		'sh',
+		POSTGRES_IMAGE,
+		'-c',
+		[
+			'set -e',
+			`mkdir ${TLS_DIRECTORY}`,
+			`cp /authority/${certificate} /authority/${key} ${TLS_DIRECTORY}/`,
+			`chown postgres:postgres ${TLS_DIRECTORY}/${key}`,
+			`chmod 600 ${TLS_DIRECTORY}/${key}`,
+			`exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=${TLS_DIRECTORY}/${certificate} -c ssl_key_file=${TLS_DIRECTORY}/${key}`
+		].join('\n')
 	]);
 	const port = await container.fetchHostPort(5432);
 	const adminUrl = `postgres://postgres:${password}@127.0.0.1:${port}/postgres`;

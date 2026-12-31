@@ -9,6 +9,18 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
+# The authority of a Postgres that has one of its own, as a managed Postgres has, whose certificate
+# the image does not trust. Name the Secret or the ConfigMap, one of the two, of the release's
+# namespace that holds the authority's certificate as a PEM file under `key`: each Deployment mounts
+# it at /etc/postgres-ca/ca.crt and sets NODE_EXTRA_CA_CERTS to it, which the platform's bridges get
+# too, so that a DATABASE_URL that ends with ?sslmode=verify-full connects. Node trusts the authority
+# for every connection of these processes, Microsoft's included, and reads the file at its start: roll
+# the Deployments out when the file changes. Nothing is mounted while neither name is set.
+postgresCa:
+  secretName: ''
+  configMapName: ''
+  key: ca.crt
+
 # false leaves the bridge out, for a sponsor who runs the notification service alone; the bridge's
 # values that follow are then unread.
 bridge:

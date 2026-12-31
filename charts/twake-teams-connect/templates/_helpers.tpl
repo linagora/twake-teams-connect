@@ -38,6 +38,49 @@ capabilities:
 {{ .Values.existingSecret | default (printf "%s-env" .Release.Name) }}
 {{- end }}
 
+{{- /* Where each Deployment mounts the authority of a Postgres that has one of its own, which the
+values name by a Secret or by a ConfigMap */}}
+{{- define "twake-teams-connect.postgresCa.directory" -}}
+/etc/postgres-ca
+{{- end }}
+
+{{- /* The authority's file, which Node is told to trust: empty while the values name no authority */}}
+{{- define "twake-teams-connect.postgresCa.file" -}}
+{{- $ca := .Values.postgresCa -}}
+{{- if and $ca.secretName $ca.configMapName -}}
+{{- fail "postgresCa.secretName or postgresCa.configMapName names the authority's certificate, not both" -}}
+{{- end -}}
+{{- if or $ca.secretName $ca.configMapName -}}
+{{ include "twake-teams-connect.postgresCa.directory" . }}/ca.crt
+{{- end -}}
+{{- end }}
+
+{{- define "twake-teams-connect.postgresCa.volumeMounts" -}}
+- name: postgres-ca
+  mountPath: {{ include "twake-teams-connect.postgresCa.directory" . }}
+  readOnly: true
+{{- end }}
+
+{{- /* The file is always ca.crt in the pod, whatever key holds it in the Secret or the ConfigMap */}}
+{{- define "twake-teams-connect.postgresCa.volumes" -}}
+{{- $ca := .Values.postgresCa -}}
+{{- $key := required "postgresCa.key names the key that holds the authority's certificate" $ca.key -}}
+- name: postgres-ca
+  {{- if $ca.secretName }}
+  secret:
+    secretName: {{ $ca.secretName | quote }}
+    items:
+      - key: {{ $key | quote }}
+        path: ca.crt
+  {{- else }}
+  configMap:
+    name: {{ $ca.configMapName | quote }}
+    items:
+      - key: {{ $key | quote }}
+        path: ca.crt
+  {{- end }}
+{{- end }}
+
 {{- /* The bridge's settings that are not secret, by variable name; an empty one is left out, but
 for the allowlist, which may be empty, while the tenants need a home tenant. The adapter is always
 Graph: the simulator's control surface, which hands out tokens, would answer any pod of the cluster */}}
@@ -78,6 +121,7 @@ Graph: the simulator's control surface, which hands out tokens, would answer any
   "HOMESERVER_OUTBOX_RETRY_SECONDS" $config.homeserverOutboxRetrySeconds
   "MESSAGE_ID_RETENTION_SECONDS" $config.messageIdRetentionSeconds
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
+  "NODE_EXTRA_CA_CERTS" (include "twake-teams-connect.postgresCa.file" .)
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
   "SENTRY_RELEASE" (include "twake-teams-connect.imageTag" .)
 -}}
@@ -166,8 +210,10 @@ to start a bridge, which the platform would only find out later */}}
   "LDAP_REST_CACHE_SECONDS" $config.ldapRestCacheSeconds
   "LOG_LEVEL" $config.logLevel
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
+  "NODE_EXTRA_CA_CERTS" (include "twake-teams-connect.postgresCa.file" .)
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
   "SENTRY_RELEASE" $imageTag
+  "BRIDGE_NODE_EXTRA_CA_CERTS" (include "twake-teams-connect.postgresCa.file" .)
   "BRIDGE_TEAMS_ADAPTER" "graph"
   "BRIDGE_MICROSOFT_CLIENT_ID" (required "platform.config.bridgeMicrosoftClientId names the platform's app registration, without which no bridge starts" $config.bridgeMicrosoftClientId)
   "BRIDGE_LOG_LEVEL" $config.bridgeLogLevel
@@ -216,6 +262,7 @@ always Graph, as the bridge's */}}
   "LOG_LEVEL" $config.logLevel
   "WORKER_STUCK_SECONDS" $config.workerStuckSeconds
   "SHUTDOWN_DEADLINE_MS" $config.shutdownDeadlineMs
+  "NODE_EXTRA_CA_CERTS" (include "twake-teams-connect.postgresCa.file" .)
   "SENTRY_ENVIRONMENT" $config.sentryEnvironment
   "SENTRY_RELEASE" (include "twake-teams-connect.imageTag" .)
 -}}
