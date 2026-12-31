@@ -105,6 +105,9 @@ export const bridges = platform.table(
 		// The bridge's language (#352), which its start gives it as its setting. French until a platform
 		// admin chooses another.
 		language: text('language', { enum: LANGUAGES }).notNull().default(DEFAULT_LANGUAGE),
+		// Whether a file sent from Twake Chat reaches Teams as a file URL, until a platform admin turns
+		// them off for an organization that refuses addresses that open for whoever has them.
+		fileUrlsEnabled: boolean('file_urls_enabled').notNull().default(true),
 		tenants: jsonb('tenants').notNull(),
 		allowlist: jsonb('allowlist').notNull(),
 		secrets: text('secrets').notNull(),

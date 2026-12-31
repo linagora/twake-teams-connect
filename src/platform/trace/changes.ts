@@ -13,6 +13,7 @@ import { askConnection, type AskResult, type ConnectionRequest } from '../connec
 import { isConnectionId, revokeConnection, type RevocationResult } from '../connections/pending.js';
 import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
 import { changeHomeserverUrl } from '../bridges/homeserver-address.js';
+import { changeFileUrls } from '../bridges/file-urls.js';
 import { changeLanguage } from '../bridges/language.js';
 import { findBridge, isBridgeId, saveBridgeDeleting, type DeletionMark } from '../bridges/store.js';
 import {
@@ -32,6 +33,7 @@ import { computeChangeTargets, computeCreationTargets } from './targets.js';
 const CREATION: TraceAction = 'bridge.create';
 const DELETION: TraceAction = 'bridge.delete';
 const LANGUAGE_CHANGE: TraceAction = 'language.set';
+const FILE_URLS_CHANGE: TraceAction = 'file-urls.set';
 const HOMESERVER_URL_CHANGE: TraceAction = 'homeserver-url.set';
 const AGREEMENT: TraceAction = 'agreement.accept';
 const CONNECTION_ASK: TraceAction = 'connection.ask';
@@ -223,6 +225,27 @@ export function changeLanguageAs(
 		describeCrash: async () =>
 			describeUntouched(
 				LANGUAGE_CHANGE,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				'failed'
+			)
+	});
+}
+
+// The same for whether the bridge sends files as file URLs.
+export function changeFileUrlsAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	request: unknown
+): Promise<ChangeResult> {
+	return runTraced(deps, author, {
+		action: FILE_URLS_CHANGE,
+		run: () => changeFileUrls(deps, bridgeId, request),
+		describe: (result) => describeChange(deps, FILE_URLS_CHANGE, bridgeId, result),
+		describeCrash: async () =>
+			describeUntouched(
+				FILE_URLS_CHANGE,
 				bridgeId,
 				await findOrganizationId(deps, bridgeId),
 				'failed'

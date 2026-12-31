@@ -38,6 +38,7 @@ import {
 import {
 	askConnectionAs,
 	changeHomeserverUrlAs,
+	changeFileUrlsAs,
 	changeLanguageAs,
 	changeTenantsOrAllowlistAs,
 	createBridgeAs,
@@ -234,6 +235,13 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 				answerChange(
 					reply,
 					await changeLanguageAs(deps, COMMAND_LINE, request.params.id, request.body)
+				)
+			);
+			// Whether the bridge sends files as file URLs, which the bridge reads as it starts.
+			api.put<{ Params: { id: string } }>('/bridges/:id/file-urls', async (request, reply) =>
+				answerChange(
+					reply,
+					await changeFileUrlsAs(deps, COMMAND_LINE, request.params.id, request.body)
 				)
 			);
 			// The agreement of the bridge's organization, without which no connection URL is given: what

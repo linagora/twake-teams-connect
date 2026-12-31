@@ -7,6 +7,7 @@ import type { TraceTarget, TraceTargetChange, TraceTargetKind } from '../schema.
 // The settings of a bridge that a change can change, as its row holds them.
 export interface BridgeSettings {
 	readonly language: Language;
+	readonly fileUrlsEnabled: boolean;
 	readonly homeserverUrl: string;
 	readonly homeserverUrlFollowsPattern: boolean | null;
 	readonly tenants: unknown;
@@ -134,8 +135,9 @@ function computeSettingsTargets(
 }
 
 // What a change of a bridge's settings touched: the bridge, `changed` unless nothing was, and what
-// the settings changed in. The bridge's language and its homeserver address, with whether it follows
-// the pattern, are no targets of their own: a change of one of them changes the bridge.
+// the settings changed in. The bridge's language, whether it has file URLs, and its homeserver
+// address, with whether it follows the pattern, are no targets of their own: a change of one of them
+// changes the bridge.
 export function computeChangeTargets(
 	bridgeId: string,
 	before: BridgeSettings,
@@ -145,6 +147,7 @@ export function computeChangeTargets(
 	const isChanged =
 		touched.length > 0 ||
 		before.language !== after.language ||
+		before.fileUrlsEnabled !== after.fileUrlsEnabled ||
 		before.homeserverUrl !== after.homeserverUrl ||
 		before.homeserverUrlFollowsPattern !== after.homeserverUrlFollowsPattern;
 	return [{ kind: 'bridge', id: bridgeId, change: isChanged ? 'changed' : null }, ...touched];
