@@ -7,6 +7,7 @@ import {
 import type { LogIds } from '../../infra/errors.js';
 import type { LinkAccess, MessageFile, TeamsUser } from '../../product/port.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
+import type { DailyCopies } from './daily-copies.js';
 import type { LinkRow } from './member-links.js';
 import {
 	countRateLimited,
@@ -49,13 +50,14 @@ export type FileUploads =
 	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
 // The files the poster uploads, with the files access of the link whose subscription notified the
-// message, the message's writer, and the links of the chat's internal users, to whom the portal room
-// shows the files.
+// message, what the chat's day still takes, the message's writer, and the links of the chat's internal
+// users, to whom the portal room shows the files.
 export interface FileSource {
 	readonly linkId: string;
 	readonly accesses: AccessCache;
 	readonly poster: Poster;
 	readonly files: readonly PendingFile[];
+	readonly copies: DailyCopies;
 	readonly writer: TeamsUser | null;
 	readonly recipients: readonly LinkRow[];
 	readonly mayWait: MayWait;
@@ -121,15 +123,16 @@ export const MAX_FILES_READ = 10;
 // and misses the file past its bounds, so that the rest of the message crosses; an upload the
 // homeserver did not answer postpones it with no bound. A link that broke since its message was
 // read, or whose access token Microsoft refused to a file's read, holds the message back until its
-// relink. Files beyond the bound of a message, or that come when the time of its notification is
-// used, are missed with no call to Microsoft. A file that one of the chat's internal users may not
-// open in Teams is missed too: the portal room would show it to them.
+// relink. Files beyond the bound of a message, or that come when the time of its notification or its
+// chat's day is used, are missed with no call to Microsoft, and one larger than what the day still
+// takes is missed without a download. A file that one of the chat's internal users may not open in
+// Teams is missed too: the portal room would show it to them.
 export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Promise<FileUploads> {
-	const { files, ids } = source;
+	const { files, copies, ids } = source;
 	if (files.length === 0) return { kind: 'uploaded', uploaded: [], missed: [] };
-	const budget = makeReadBudget(MAX_FILES_READ, source.isOutOfTime);
-	// A notification whose time is used asks Microsoft for nothing more, not even the access its files
-	// need.
+	const budget = makeReadBudget(MAX_FILES_READ, source.isOutOfTime, copies);
+	// A notification whose time or whose chat's day is used asks Microsoft for nothing more, not even
+	// the access its files need.
 	if (!budget.hasLeft()) {
 		logUnread(deps, budget, files.length, ids);
 		return { kind: 'uploaded', uploaded: [], missed: files };
@@ -164,7 +167,8 @@ export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Prom
 			missed.push(pending);
 			continue;
 		}
-		const upload = await uploadFile(deps, source, fresh.access, pending, maxBytes);
+		const maxFileBytes = Math.min(maxBytes, copies.getLeft());
+		const upload = await uploadFile(deps, source, fresh.access, pending, maxFileBytes);
 		if (upload.kind === 'postponed' || upload.kind === 'waiting') return upload;
 		if (upload.kind === 'missed') missed.push(pending);
 		else uploaded.push({ ...pending, upload: upload.file });
@@ -191,7 +195,7 @@ async function uploadFile(
 	{ index, file }: PendingFile,
 	maxBytes: number
 ): Promise<FileUpload> {
-	const { poster, mayWait, ids } = source;
+	const { poster, copies, mayWait, ids } = source;
 	const fileIds = { ...ids, file: index };
 	const read = await deps.adapter.readFile(access, file, maxBytes);
 	if (!read.ok) {
@@ -200,7 +204,7 @@ async function uploadFile(
 		if (call.failure === 'SIGN_IN_REQUIRED') return { kind: 'waiting', ids };
 		const cause = { reason: `file ${call.failure}`, call };
 		if (isTemporary(call.failure) && mayWait(cause)) return makePostponed(cause, ids);
-		deps.logger.warn({ ...fileIds, failure: read.failure }, 'file not read');
+		deps.logger.warn({ ...fileIds, failure: read.failure, maxBytes }, 'file not read');
 		return MISSED;
 	}
 	const { bytes, contentType, creatorId } = read.value;
@@ -213,6 +217,7 @@ async function uploadFile(
 		fileName: file.name
 	});
 	if (upload.ok) {
+		copies.add(bytes.byteLength);
 		return {
 			kind: 'uploaded',
 			file: {

@@ -29,6 +29,12 @@ import {
 import { fetchMembersAndSavePeopleSeen } from '../people-seen/people.js';
 import { isPastRetention } from '../retention/age.js';
 import { makeTeamsCorrelationId } from './correlation.js';
+import {
+	openDailyCopies,
+	saveCopiedBytes,
+	type CopiedBytes,
+	type DailyCopies
+} from './daily-copies.js';
 import { showGhostPhotos, showPortalRoomPhoto, type PhotoSource } from './ghost-photos.js';
 import { fetchMemberLinks, makeIsLinked, splitGroupMembers, type LinkRow } from './member-links.js';
 import {
@@ -188,6 +194,8 @@ export type Handling =
 			readonly outcome: NotificationOutcome;
 			readonly relayed: FirstRelay | null;
 			readonly images: readonly HandledImage[];
+			// What it copied to the homeserver, which its chat's day counts, or null for nothing.
+			readonly copied: CopiedBytes | null;
 			readonly reactions: ReactionChanges;
 			readonly ids: LogIds;
 	  }
@@ -268,9 +276,10 @@ interface RelayedMessage {
 	readonly ids: LogIds;
 }
 
-// The message whose images the poster uploads.
+// The message whose images the poster uploads, and what its chat's day still takes.
 interface ImageSource extends RelayedMessage {
 	readonly poster: Poster;
+	readonly copies: DailyCopies;
 }
 
 // A chat the bridging rule bridges, with the Teams user whose ghost its portal room opens with: the
@@ -540,16 +549,22 @@ function findPendingFiles(message: TeamsMessage, handled: ReadonlySet<string>): 
 
 // What a handled message leaves in the database, in the caller's transaction: its mapping to its
 // first event, which takes the place of the events its deletion redacted, the images and files it
-// handled, and the reactions the portal room shows of it.
+// handled, what they add to its chat's day, and the reactions the portal room shows of it.
 export async function saveHandling(
 	tx: DatabaseTransaction,
-	{ relayed, images, reactions }: Pick<Handled, 'relayed' | 'images' | 'reactions'>
+	{
+		relayed,
+		images,
+		copied,
+		reactions
+	}: Pick<Handled, 'relayed' | 'images' | 'copied' | 'reactions'>
 ): Promise<void> {
 	if (relayed !== null) {
 		await replaceRedactedMapping(tx, relayed.mapped);
 		await saveMessageMapping(tx, relayed.mapped);
 	}
 	await saveHandledImages(tx, images);
+	if (copied !== null) await saveCopiedBytes(tx, copied);
 	await saveReactionChanges(tx, reactions);
 }
 
@@ -1001,11 +1016,13 @@ async function relay(
 	if (!room.ok) return handleUnopenedRoom(room, ids);
 	const { poster } = room;
 	const roomIds = { ...ids, roomId: room.roomId };
-	const images = await uploadImages(deps, { ...relayed, poster, ids: roomIds });
+	const copies = await openDailyCopies(deps.database, message.chatId);
+	const images = await uploadImages(deps, { ...relayed, poster, copies, ids: roomIds });
 	if (images.kind !== 'uploaded') return images;
 	const files = await uploadFiles(deps, {
 		...relayed,
 		poster,
+		copies,
 		writer: message.sender,
 		recipients: decision.recipients,
 		ids: roomIds
@@ -1142,6 +1159,7 @@ async function relay(
 	}
 	const [firstNoticeId = null] = noticeIds;
 	const eventId = shown ?? firstNoticeId;
+	const copiedBytes = copies.getCopied();
 	const handledIds = {
 		...roomIds,
 		images: message.images.length,
@@ -1173,6 +1191,7 @@ async function relay(
 			...shownFiles,
 			...[...missed, ...missedFiles].map(({ key }) => makeHandledImage(message, key, null))
 		],
+		copied: copiedBytes === 0 ? null : { teamsChatId: message.chatId, bytes: copiedBytes },
 		reactions: NO_REACTION_CHANGES,
 		ids: eventId === null ? handledIds : { ...handledIds, eventId }
 	};
@@ -1321,6 +1340,7 @@ async function redactDeletedMessage(
 		outcome: 'deleted',
 		relayed: null,
 		images: [],
+		copied: null,
 		reactions: takenBack.changes,
 		ids: { ...roomIds, eventsRedacted: redacted, reactionsHidden }
 	};
@@ -1443,6 +1463,7 @@ async function showEdit(
 		outcome: 'edited',
 		relayed: null,
 		images: [],
+		copied: null,
 		reactions: NO_REACTION_CHANGES,
 		ids: { ...eventIds, editEventId: sent.value }
 	};
@@ -1555,14 +1576,15 @@ function makeHandledImage(
 // bounds, so that the rest of the message crosses; an upload the homeserver did not answer
 // postpones it with no bound. A read whose access token Microsoft refused broke the link: the
 // message waits for the relink. Images beyond the bound of a message, or that come when the time of
-// its notification is used, are missed with no call to Microsoft.
+// its notification or its chat's day is used, are missed with no call to Microsoft, and one larger
+// than what the day still takes is read but not uploaded.
 async function uploadImages(
 	deps: TeamsToMatrixDeps,
 	source: ImageSource
 ): Promise<UploadedImages | Postponed | Waiting> {
 	const uploaded: UploadedImage[] = [];
 	const missed: PendingImage[] = [];
-	const budget = makeReadBudget(MAX_IMAGES_READ, source.isOutOfTime);
+	const budget = makeReadBudget(MAX_IMAGES_READ, source.isOutOfTime, source.copies);
 	for (const pending of source.images) {
 		if (!budget.take()) {
 			missed.push(pending);
@@ -1585,7 +1607,7 @@ async function uploadImages(
 
 async function uploadImage(
 	deps: TeamsToMatrixDeps,
-	{ access, message, poster, mayWait, ids }: ImageSource,
+	{ access, message, poster, copies, mayWait, ids }: ImageSource,
 	{ index, image }: PendingImage
 ): Promise<ImageUpload> {
 	const imageIds = { ...ids, image: index };
@@ -1604,8 +1626,14 @@ async function uploadImage(
 		deps.logger.warn({ ...imageIds, failure: 'not a type shown as an image' }, 'image not read');
 		return MISSED;
 	}
+	const { byteLength } = read.value.bytes;
+	if (byteLength > copies.getLeft()) {
+		deps.logger.warn({ ...imageIds, failure: 'larger than what the day takes' }, 'image not read');
+		return MISSED;
+	}
 	const upload = await deps.gateway.uploadMedia(poster, { ...read.value, fileName });
 	if (upload.ok) {
+		copies.add(byteLength);
 		return { kind: 'uploaded', image: toImageMessage(image, read.value, upload.value, fileName) };
 	}
 	const failureIds = makeFailureIds(upload.failure, imageIds);
@@ -1701,6 +1729,7 @@ function makeHandled(outcome: NotificationOutcome, ids: LogIds): Handling {
 		outcome,
 		relayed: null,
 		images: [],
+		copied: null,
 		reactions: NO_REACTION_CHANGES,
 		ids
 	};

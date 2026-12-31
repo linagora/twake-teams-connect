@@ -247,17 +247,18 @@ async function clearRuns(deps: InboxWorkerDeps, entry: InboxEntry): Promise<void
 	await deps.database.db.update(inbox).set({ interruptedRuns: 0 }).where(eq(inbox.id, entry.id));
 }
 
-// What a notification ends with: its outcome, the message it relayed, the images it handled, and
-// the reactions it showed or took back.
+// What a notification ends with: its outcome, the message it relayed, the images it handled and what
+// they copied, and the reactions it showed or took back.
 type Ending = Pick<
 	Extract<Handling, { kind: 'handled' }>,
-	'outcome' | 'relayed' | 'images' | 'reactions'
+	'outcome' | 'relayed' | 'images' | 'copied' | 'reactions'
 >;
 
 const FAILED: Ending = {
 	outcome: 'failed',
 	relayed: null,
 	images: [],
+	copied: null,
 	reactions: NO_REACTION_CHANGES
 };
 
@@ -267,12 +268,12 @@ const FAILED: Ending = {
 async function finish(
 	deps: InboxWorkerDeps,
 	entry: InboxEntry,
-	{ outcome, relayed, images, reactions }: Ending,
+	{ outcome, relayed, images, copied, reactions }: Ending,
 	ids: LogIds,
 	refusedChatId: string | null = null
 ): Promise<void> {
 	await deps.database.db.transaction(async (tx) => {
-		await saveHandling(tx, { relayed, images, reactions });
+		await saveHandling(tx, { relayed, images, copied, reactions });
 		if (refusedChatId !== null) {
 			await enqueueReviewOfRefusedRead(tx, { linkId: entry.linkId, teamsChatId: refusedChatId });
 		}
