@@ -4486,3 +4486,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: with a wrong key, each link looked active in `status` and in the console, relayed nothing, and its sign-in URL answered that the tenant was linked: nobody could tell what was wrong, nor mend it. Stopping rather than breaking the links keeps a mistake in a Secret from asking every internal user to sign in again once the right key is back. The bounds are far above what a person needs: `link` answers with new URLs each time, a URL opens a sign-in at each visit, and each session of the tab makes a pairing, which stays a year when it ends without a sign-out.
 - Limits: a key that is lost for good takes a line of SQL, given in `docs/deploy.md`, then a sign-in of each internal user. The twenty-first oldest URL no longer opens a sign-in although its tenant is not linked, which amends the sign-in URL's rule for that case: the latest ones do. The sign-in codes of `POST /homeserver` have no bound by person, since the service keeps no trace of whom it gave them to: each lasts ten minutes, and takes a valid Teams token of a tenant that the registry holds.
 - Scope: `src/modules/link/`, `src/main.ts`, `src/notification-service/modules/pairing/`, `test/token-key.test.ts`, `test/sign-in-url-bounds.test.ts`, `test/pairing-end.test.ts`, `docs/architecture.md`, `docs/deploy.md`.
+
+## 2026-12-31, [Tech] The check's audits leave out a second glob advisory, for the same reason
+
+- Decision: `.github/tolerated-advisories` lists GHSA-w4g8-mp59-hhc3 (low, published on 2026-12-31) beside the glob advisory of the entry "The check's audits leave out a glob advisory that Sentry pulls and the services never load". It goes once `@sentry/node` depends on glob 15.0.14 or later.
+- Decided by: the agent on 2026-12-31; to be confirmed by the maintainer
+- Why: only glob 15.0.14 fixes it, and `@sentry/bundler-plugins` asks for glob 14. It is the same package, which no service loads, and the audit stops every check before its tests.
+- Limits: the ones of that entry.
+- Scope: `.github/tolerated-advisories`.
