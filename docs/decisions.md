@@ -4645,3 +4645,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the console's API is on the public listener, and a token it has not met costs the SSO two calls and the database a read. A bearer that cannot be a token, or that was refused a moment ago, need not cost more than its first answer.
 - Limits: a token that the SSO refused for a moment stays refused for 30 seconds. The rate of the calls is the ingress's to bound (#249): the platform limits none.
 - Scope: `src/platform/console/authenticator.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The trace records a refusal that a person repeats once in ten minutes
+
+- Decision: the trace records a refusal that a person meets again, of the same action in the same organization, with the same outcome, step and reason and the same kinds of target, once in ten minutes, the way a connection URL's failures already are. The platform remembers the latest thousand by a digest, and compares no id of a target, which the person chooses. Every change that was made, a record that tells one included, and every refusal that the command line meets, is recorded as before.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: each refusal adds a row to the trace, which every organization shares and which is kept twelve months: a page or a script that repeats one would fill it with the same line.
+- Limits: two refusals that differ only by what the record leaves out, such as the id of a tenant or the person whom an allowlist entry named, are one for the trace, which keeps the first. The memory is the process's: a restart records each refusal once more.
+- Scope: `src/platform/trace/repeats.ts`, `src/platform/trace/recording.ts`, `docs/architecture.md`.

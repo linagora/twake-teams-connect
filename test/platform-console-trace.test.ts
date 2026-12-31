@@ -213,11 +213,41 @@ describe("the console's trace", () => {
 		}
 	}, 300_000);
 
+	it("records a refusal that a person meets again and again once, and another person's, or one for another thing, as its own", async () => {
+		const before = (await readTrace(ada, '?limit=200')).records.length;
+		const refuse = async (session: ConsoleSession, organization: string): Promise<number> =>
+			(await session.call('POST', `/organizations/${organization}/bridge`, {})).status;
+
+		const statuses = [
+			await refuse(ada, 'org-repeat'),
+			await refuse(ada, 'org-repeat'),
+			await refuse(ada, 'org-repeat'),
+			await refuse(bob, 'org-repeat'),
+			await refuse(ada, 'org-repeat-too')
+		];
+
+		expect(statuses).toEqual([400, 400, 400, 400, 400]);
+		const { records } = await readTrace(ada, '?limit=200');
+		expect(records.length - before).toBe(3);
+		expect(
+			records
+				.slice(0, 3)
+				.map(({ author, organizationId, outcome }) => [author.email, organizationId, outcome])
+		).toEqual([
+			[ADA.email, 'org-repeat-too', 'invalid'],
+			[BOB.email, 'org-repeat', 'invalid'],
+			[ADA.email, 'org-repeat', 'invalid']
+		]);
+	}, 300_000);
+
 	it('reads the trace a page at a time, for every organization or for one, and refuses a query it does not know', async () => {
-		// Refusals are the cheapest changes to make: three in each of two organizations.
-		for (let count = 0; count < 3; count++) {
-			await ada.call('POST', '/organizations/org-east/bridge', {});
-			await bob.call('POST', '/organizations/org-west/bridge', {});
+		// Refusals are the cheapest changes to make: three organizations for each of two people, since a
+		// person's repeat of a refusal is recorded once.
+		for (const organization of ['org-east', 'org-north', 'org-south']) {
+			await ada.call('POST', `/organizations/${organization}/bridge`, {});
+		}
+		for (const organization of ['org-west', 'org-lake', 'org-hill']) {
+			await bob.call('POST', `/organizations/${organization}/bridge`, {});
 		}
 		const everything = (await readTrace(ada, '?limit=200')).records;
 		let page = await readTrace(ada, '?limit=3');
@@ -239,9 +269,9 @@ describe("the console's trace", () => {
 			everything.filter(({ organizationId }) => organizationId === 'org-east')
 		);
 		const ofWest = (await readTrace(ada, '?organization=org-west')).records;
-		expect(ofWest.map(({ author }) => author)).toEqual(
-			[1, 2, 3].map(() => ({ kind: 'person', subject: BOB.subject, email: BOB.email }))
-		);
+		expect(ofWest.map(({ author }) => author)).toEqual([
+			{ kind: 'person', subject: BOB.subject, email: BOB.email }
+		]);
 		expect((await readTrace(ada, '?organization=org-nothing')).records).toEqual([]);
 		for (const query of [
 			'?limit=0',

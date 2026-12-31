@@ -448,7 +448,7 @@ describe("the console's organizations", () => {
 			});
 		});
 
-		it('refuses values that are not a creation, and an organization the control plane does not deploy, and records each attempt', async () => {
+		it('refuses values that are not a creation, and an organization the control plane does not deploy, and records the attempts, those that say the same once', async () => {
 			const before = await listBridgeIds();
 
 			const withUnknownKey = await admin.call('POST', '/organizations/org-south/bridge', {
@@ -486,23 +486,17 @@ describe("the console's organizations", () => {
 			expect(notDeployed).toMatchObject({ status: 404, body: { error: 'not found' } });
 			expect(await listBridgeIds()).toEqual(before);
 			const records = (
-				(await platform.callApi('GET', '/trace?limit=4')).body as {
+				(await platform.callApi('GET', '/trace?limit=3')).body as {
 					records: { author: { kind: string }; organizationId: string | null; outcome: string }[];
 				}
 			).records;
-			// Newest first.
+			// Newest first. The two refusals for Org South say the same to the trace, which holds one.
 			expect(records.map(({ organizationId, outcome }) => [organizationId, outcome])).toEqual([
 				['org-nowhere', 'not found'],
 				[null, 'invalid'],
-				['org-south', 'invalid'],
 				['org-south', 'invalid']
 			]);
-			expect(records.map(({ author }) => author.kind)).toEqual([
-				'person',
-				'person',
-				'person',
-				'person'
-			]);
+			expect(records.map(({ author }) => author.kind)).toEqual(['person', 'person', 'person']);
 		});
 
 		it('leaves a person who is no platform admin without a creation and without a record', async () => {

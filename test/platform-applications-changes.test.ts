@@ -563,7 +563,7 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				}
 			);
 
-			it('refuses values that make no bridge, with what is wrong with each, and records each refusal in the name of its person', async () => {
+			it('refuses values that make no bridge, with what is wrong with each, and records the refusals, which say the same, once in the name of their person', async () => {
 				const records = await countRecords();
 				const bridges = (await platform.callApi('GET', '/bridges')).body;
 				const values = makeCreationValues('umbrella');
@@ -588,13 +588,10 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				for (const refused of [withTenants, empty, nothing]) {
 					expect(refused).toMatchObject({ status: 400, body: { error: 'invalid' } });
 				}
-				expect(await readRecordsSince(records)).toEqual(
-					Array.from({ length: 5 }, () => ({
-						action: 'bridge.create',
-						outcome: 'invalid',
-						...asDashboard(PAULA)
-					}))
-				);
+				// Five refusals of one kind of change by one person: the trace holds the first of them.
+				expect(await readRecordsSince(records)).toEqual([
+					{ action: 'bridge.create', outcome: 'invalid', ...asDashboard(PAULA) }
+				]);
 				expect((await platform.callApi('GET', '/bridges')).body).toEqual(bridges);
 			});
 
@@ -902,7 +899,7 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				expect(await listPendingConnections('globex')).toEqual([]);
 			});
 
-			it('takes no acceptance without its two boxes, a position, and the text that is the platform’s, and records each refusal', async () => {
+			it('takes no acceptance without its two boxes, a position, and the text that is the platform’s, and records the refusals, which say the same, once', async () => {
 				const before = await countRecords();
 				const { hasRead, mayCommit, position, ...text } = ACCEPTANCE;
 				const refused = [
@@ -930,12 +927,9 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					await callTwakePro(VAL, 'POST', '/organizations/vandelay/agreement', ACCEPTANCE)
 				);
 
+				// The refusals of one person say the same to the trace, whatever the body was wrong with.
 				expect(await readRecordsSince(before)).toEqual([
-					...[...refused, 'another version'].map(() => ({
-						action: 'agreement.accept',
-						outcome: 'invalid',
-						...asTwakePro(GUS)
-					})),
+					{ action: 'agreement.accept', outcome: 'invalid', ...asTwakePro(GUS) },
 					{ action: 'agreement.accept', outcome: 'not found', ...asTwakePro(VAL) }
 				]);
 				await expectSample('twake-pro-agreement-to-accept', await readAgreement(GUS, 'globex'));
@@ -1033,7 +1027,7 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				]);
 			});
 
-			it('refuses a URL that cannot be asked for, and records each refusal under the person who made it', async () => {
+			it('refuses a URL that cannot be asked for, and records the refusals under the person who made them, those that say the same once', async () => {
 				const before = await countRecords();
 				const asking = (actor: string, organization: OrganizationName, body: unknown) => ({
 					actor,
@@ -1062,8 +1056,9 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					);
 				}
 
+				// The four bodies that ask for no connection say the same to the trace: Olga's record of them is one.
 				expect((await readRecordsSince(before)).map(readAuthor)).toEqual(
-					refusals.map(({ actor }) => asTwakePro(actor))
+					[OLGA, HARRIET, VAL, OLGA].map((actor) => asTwakePro(actor))
 				);
 				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
 			});
@@ -1120,10 +1115,11 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
 			});
 
-			it('gives no URL for people whom the bridge would not take on its allowlist or whom the directory does not list, says for whom, and records each refusal', async () => {
+			it('gives no URL for people whom the bridge would not take on its allowlist or whom the directory does not list, says for whom, and records the refusals, which say the same, once', async () => {
 				const before = await countRecords();
+				// Adam asks, whom no refusal of the tests before names: Olga's own stand in the trace for the kind of ask.
 				const ask = (body: unknown): Promise<ApplicationAnswer> =>
-					callTwakePro(OLGA, 'POST', '/organizations/acme/connections', body);
+					callTwakePro(ADAM, 'POST', '/organizations/acme/connections', body);
 				const makePerson = (localpart: string, email?: string) => ({
 					matrixUserId: `@${localpart}:acme.example.com`,
 					...(email === undefined ? {} : { email })
@@ -1166,13 +1162,9 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					await expectSample('refusal-invalid', await ask(body));
 				}
 
-				expect(await readRecordsSince(before)).toEqual(
-					Array.from({ length: 6 }, () => ({
-						action: 'connection.ask',
-						outcome: 'invalid',
-						...asTwakePro(OLGA)
-					}))
-				);
+				expect(await readRecordsSince(before)).toEqual([
+					{ action: 'connection.ask', outcome: 'invalid', ...asTwakePro(ADAM) }
+				]);
 				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
 			});
 
@@ -1275,7 +1267,7 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				await removeTenantSetup(platform.databaseUrl, acme, STARK.id);
 			});
 
-			it('refuses an update URL for a tenant that no session set up, and for one that the bridge does not hold, and records each refusal', async () => {
+			it('refuses an update URL for a tenant that no session set up, and for one that the bridge does not hold, and records the refusals that the trace does not hold', async () => {
 				const before = await countRecords();
 				const ask = (tenantId: string): Promise<ApplicationAnswer> =>
 					callTwakePro(OLGA, 'POST', '/organizations/acme/connections', { tenantId });
@@ -1291,10 +1283,10 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 					})
 				);
 
+				// Olga's refusal of a body that asks for nothing is one that the trace holds from an earlier test.
 				expect(await readRecordsSince(before)).toEqual([
 					{ action: 'connection.ask', outcome: 'by hand', ...asTwakePro(OLGA) },
-					{ action: 'connection.ask', outcome: 'not found', ...asTwakePro(OLGA) },
-					{ action: 'connection.ask', outcome: 'invalid', ...asTwakePro(OLGA) }
+					{ action: 'connection.ask', outcome: 'not found', ...asTwakePro(OLGA) }
 				]);
 				expect(await listPendingConnections('acme')).toEqual([pendingConnection]);
 			});
@@ -1347,9 +1339,11 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				});
 				await expectSample('refusal-allowlist-not-listed', unlisted);
 				await expectSample('refusal-not-found', absent);
-				expect((await readRecordsSince(records)).map(readAuthor)).toEqual(
-					Array.from({ length: 4 }, () => asTwakePro(OLGA))
-				);
+				// Three refusals of an entry say the same to the trace, and the fourth, an entry that is not there, says another.
+				expect((await readRecordsSince(records)).map(readAuthor)).toEqual([
+					asTwakePro(OLGA),
+					asTwakePro(OLGA)
+				]);
 				expect(await readBridge('acme')).toEqual(bridge);
 				expect(platform.findBridgeStarts(bridge.id)).toHaveLength(starts);
 			});
@@ -1417,8 +1411,12 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 				for (const refused of [unknown, notAnId, withoutBridge]) {
 					await expectSample('refusal-not-found', refused);
 				}
+				// Olga's refusals of a tenant's correction that say the same are one: a body the bridge would refuse, a
+				// tenant it does not hold, and a text that is no id. Val's, in another organization, is another.
 				expect((await readRecordsSince(records)).map(readAuthor)).toEqual([
-					...Array.from({ length: 5 }, () => asTwakePro(OLGA)),
+					asTwakePro(OLGA),
+					asTwakePro(OLGA),
+					asTwakePro(OLGA),
 					asTwakePro(VAL)
 				]);
 				expect(await readBridge('acme')).toEqual(bridge);

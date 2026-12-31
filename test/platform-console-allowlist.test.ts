@@ -571,6 +571,11 @@ describe("the console's allowlist, kept from the organization's directory", () =
 			({ action }) => action === 'allowlist.set'
 		);
 	};
+	// The records that a change made after the first `count` ones, newest first.
+	const readTraceSince = async (count: number): Promise<TracedChange[]> => {
+		const records = await readTrace();
+		return records.slice(0, records.length - count);
+	};
 	const putEntry = (session: ConsoleSession, matrixUserId: string, body: unknown) =>
 		session.call(
 			'PUT',
@@ -680,6 +685,7 @@ describe("the console's allowlist, kept from the organization's directory", () =
 		it('refuses what the bridge would refuse, with the reason in a word the console words itself, and leaves the bridge as it is', async () => {
 			const starts = countStarts();
 			const before = await readBridgeAllowlist();
+			const recorded = (await readTrace()).length;
 			const refusals: [unknown, string][] = [
 				[{ email: 'adam@acme.example.test' }, 'email taken'],
 				[{ email: 'not an address' }, 'invalid email'],
@@ -696,13 +702,8 @@ describe("the console's allowlist, kept from the organization's directory", () =
 			);
 			expect(countStarts()).toBe(starts);
 			expect(await readBridgeAllowlist()).toEqual(before);
-			const refused = (await readTrace()).slice(0, 4);
-			expect(refused.map(({ outcome }) => outcome)).toEqual([
-				'invalid',
-				'invalid',
-				'invalid',
-				'invalid'
-			]);
+			// The four refusals say the same to the trace, which holds one record of them.
+			expect((await readTraceSince(recorded)).map(({ outcome }) => outcome)).toEqual(['invalid']);
 		});
 
 		it('refuses a body that is not an entry, and an account of another server, which the bridge acts for none of', async () => {
@@ -726,10 +727,13 @@ describe("the console's allowlist, kept from the organization's directory", () =
 
 		it('refuses to add a person the directory does not list, as one it cannot search for and as one it never had', async () => {
 			const starts = countStarts();
+			const recorded = (await readTrace()).length;
+			// A platform admin asks: the refusals of Olga's that say the same are held by the trace already.
+			const platformAdmin = client.signIn(PLATFORM_ADMIN);
 
 			const answers = [
-				await putEntry(olga, `@q:${SERVER_NAME}`, {}),
-				await putEntry(olga, `@nobody:${SERVER_NAME}`, {})
+				await putEntry(platformAdmin, `@q:${SERVER_NAME}`, {}),
+				await putEntry(platformAdmin, `@nobody:${SERVER_NAME}`, {})
 			];
 
 			expect(answers.map(({ status, body }) => [status, body])).toEqual([
@@ -737,10 +741,8 @@ describe("the console's allowlist, kept from the organization's directory", () =
 				[422, { error: 'not listed' }]
 			]);
 			expect(countStarts()).toBe(starts);
-			expect((await readTrace()).slice(0, 2).map(({ outcome }) => outcome)).toEqual([
-				'invalid',
-				'invalid'
-			]);
+			// The two refusals say the same to the trace, whoever the person was, which holds one record of them.
+			expect((await readTraceSince(recorded)).map(({ outcome }) => outcome)).toEqual(['invalid']);
 		});
 
 		it('refuses to add a person while the directory does not answer, since it cannot tell the person is listed', async () => {
@@ -877,12 +879,16 @@ describe("the console's allowlist, kept from the organization's directory", () =
 		it('says an entry that is not on the allowlist is not found, and starts nothing', async () => {
 			const starts = countStarts();
 
-			const answer = await deleteEntry(olga, `@leaver:${SERVER_NAME}`);
+			// A platform admin asks: Olga met the same refusal, a moment ago, which the trace holds once.
+			const answer = await deleteEntry(client.signIn(PLATFORM_ADMIN), `@leaver:${SERVER_NAME}`);
 
 			expect(answer).toMatchObject({ status: 404, body: { error: 'not found' } });
 			expect(countStarts()).toBe(starts);
 			const [record] = await readTrace();
-			expect(record).toMatchObject({ outcome: 'not found' });
+			expect(record).toMatchObject({
+				outcome: 'not found',
+				author: { kind: 'person', email: PLATFORM_ADMIN.email }
+			});
 		});
 
 		// Last of the changes: the bridge is left without a process that runs, until the platform
