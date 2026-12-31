@@ -321,6 +321,14 @@ export interface FileUrlTexts {
 	readonly fileDetails: (size: number | null, expiresAt: Date, formats: Formats) => string;
 }
 
+// What a poll of Twake Chat reads as in Teams, where it crosses as a text: the word before its
+// question, then, after its answers, how to give one, since nobody votes in Teams. The Teams users of
+// the chat read them: they are in the bridge's language.
+export interface PollTexts {
+	readonly label: string;
+	readonly howToAnswer: string;
+}
+
 // The pages of the platform's public listener, for a browser that reaches no bridge.
 export interface PlatformTexts {
 	readonly unknownCallback: PageText;
@@ -660,6 +668,7 @@ export interface Catalogue {
 	readonly connection: ConnectionTexts;
 	readonly signIn: SignInTexts;
 	readonly fileUrl: FileUrlTexts;
+	readonly poll: PollTexts;
 	readonly platform: PlatformTexts;
 	readonly statements: StatementTexts;
 	readonly bot: BotTexts;

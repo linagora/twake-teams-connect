@@ -487,6 +487,10 @@ export const ENGLISH: Catalogue = {
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
+	poll: {
+		label: 'Poll',
+		howToAnswer: 'To answer, write your choice here.'
+	},
 	platform: {
 		unknownCallback: {
 			title: 'Unknown sign-in',
@@ -788,9 +792,9 @@ export const ENGLISH: Catalogue = {
 		},
 		rooms: {
 			openingNotice:
-				'This room is bridged to a Microsoft Teams chat. The following do not cross from one side to the other: text formatting, the earlier messages in the Teams chat, edits and deletions made here, polls, stickers and locations, or cards and other items specific to Teams.',
+				'This room is bridged to a Microsoft Teams chat. The following do not cross from one side to the other: text formatting, the earlier messages in the Teams chat, edits and deletions made here, poll votes, stickers and locations, or cards and other items specific to Teams.',
 			openingNoticeEditsCross:
-				'This room is bridged to a Microsoft Teams chat. The following do not cross from one side to the other: text formatting, the earlier messages in the Teams chat, polls, stickers and locations, or cards and other items specific to Teams.',
+				'This room is bridged to a Microsoft Teams chat. The following do not cross from one side to the other: text formatting, the earlier messages in the Teams chat, poll votes, stickers and locations, or cards and other items specific to Teams.',
 			inviteRevoked:
 				'Invitation withdrawn: only the bridge invites people to this room, and only the people in the Teams chat it is bridged to.',
 			encrypted:

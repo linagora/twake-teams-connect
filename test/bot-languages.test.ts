@@ -205,7 +205,7 @@ describe('the bridge bot writing to a person who reads German (#352)', () => {
 			[
 				stack().botUserId,
 				'm.notice',
-				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, le modifiche e le eliminazioni fatte qui, i sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.'
+				'Questa stanza è collegata a una chat di Microsoft Teams. Non passano da una parte all’altra: la formattazione del testo, i messaggi precedenti della chat di Teams, le modifiche e le eliminazioni fatte qui, i voti dei sondaggi, gli adesivi e le posizioni, né le schede e gli altri elementi specifici di Teams.'
 			],
 			[room.ghostUserId, 'm.text', 'Hallo'],
 			[

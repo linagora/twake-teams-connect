@@ -68,7 +68,7 @@ describe('what an internal user changes or writes in a portal room that does not
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
 	});
 
-	it('answers a location, a sticker and a poll with a notice in reply to each, sends none of them to Teams, and answers a reaction taken back with no notice', async () => {
+	it('answers a location and a sticker with a notice in reply to each, sends none of them to Teams, and answers a reaction taken back with no notice', async () => {
 		const { guest, teamsUser, chat } = await startChat(stack(), 'finn', 'Ilse');
 		const posted = await stack().simulator.postMessage(
 			chat.id,
@@ -98,27 +98,14 @@ describe('what an internal user changes or writes in a portal room that does not
 			url: 'mxc://example.org/sticker',
 			info: { mimetype: 'image/png' }
 		});
-		const poll = await guest.user.matrix.sendEvent(room.roomId, 'org.matrix.msc3381.poll.start', {
-			'org.matrix.msc3381.poll.start': {
-				question: { 'org.matrix.msc1767.text': 'Quel jour ?' },
-				kind: 'org.matrix.msc3381.poll.disclosed',
-				max_selections: 1,
-				answers: [
-					{ id: 'lundi', 'org.matrix.msc1767.text': 'Lundi' },
-					{ id: 'mardi', 'org.matrix.msc1767.text': 'Mardi' }
-				]
-			},
-			'org.matrix.msc1767.text': 'Quel jour ?'
-		});
-		const notices = await waitForNotices(stack(), guest, room, 3);
+		const notices = await waitForNotices(stack(), guest, room, 2);
 		const sent = (await stack().simulator.listMessages(chat.id)).filter(
 			({ fromId }) => fromId === guest.teamsUserId
 		);
 
 		expect(notices.map(({ body, inReplyTo }) => [body, inReplyTo])).toEqual([
 			[MESSAGE_NOT_SENT, location],
-			[MESSAGE_NOT_SENT, sticker],
-			[MESSAGE_NOT_SENT, poll]
+			[MESSAGE_NOT_SENT, sticker]
 		]);
 		expect(sent).toEqual([]);
 	});

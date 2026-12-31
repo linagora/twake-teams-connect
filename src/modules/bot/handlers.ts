@@ -36,11 +36,12 @@ export function makeBotEventHandler(context: BotContext): EventHandler {
 				return handleText(tx, context, event, afterCommit);
 			case 'encryption':
 				return handleEncryption(tx, event);
-			// An emote, an image, a file, a reaction, a redaction, an edit or another message is no
+			// An emote, an image, a file, a poll, a reaction, a redaction, an edit or another message is no
 			// command.
 			case 'emote':
 			case 'image':
 			case 'file':
+			case 'poll':
 			case 'reaction':
 			case 'redaction':
 			case 'edit':

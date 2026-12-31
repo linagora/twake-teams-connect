@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CATALOGUES } from '../src/i18n/catalogue.js';
 import { FORMATS } from '../src/i18n/formats.js';
+import { describePoll } from '../src/modules/send-queue/poll-text.js';
 import {
 	ADD_QUESTION_MINUTES,
 	COMMAND_NAMES,
@@ -807,6 +808,20 @@ describe('the other texts of the bridge bot, written in each of the seven langua
 		expect(unsized).toContain(day);
 	});
 
+	it.each(LANGUAGES)('write what a poll reads as in Teams in %s', (language) => {
+		const question = 'Quel jour ?';
+		const answers = ['Lundi', 'Mardi'];
+		const [first = '', ...rest] = describePoll(
+			{ kind: 'poll', question, answers, inReplyTo: null },
+			language
+		).split('\n');
+		const { label, howToAnswer } = CATALOGUES[language].poll;
+
+		expect(first).toBe(CATALOGUES[language].common.labelled(label, question));
+		expect(rest).toEqual(['1. Lundi', '2. Mardi', howToAnswer]);
+		expect([label, howToAnswer].join(' ')).not.toMatch(LEFTOVERS);
+	});
+
 	it('write them differently in each language', () => {
 		const topics = LANGUAGES.map((language) => CATALOGUES[language].bot.portalRoomTopic);
 		const details = LANGUAGES.map((language) =>
@@ -814,6 +829,8 @@ describe('the other texts of the bridge bot, written in each of the seven langua
 		);
 
 		expect(new Set(topics).size).toBe(LANGUAGES.length);
+		const howToAnswer = LANGUAGES.map((language) => CATALOGUES[language].poll.howToAnswer);
 		expect(new Set(details).size).toBe(LANGUAGES.length);
+		expect(new Set(howToAnswer).size).toBe(LANGUAGES.length);
 	});
 });

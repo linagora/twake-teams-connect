@@ -497,6 +497,10 @@ export const GERMAN: Catalogue = {
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
+	poll: {
+		label: 'Umfrage',
+		howToAnswer: 'Um zu antworten, schreiben Sie Ihre Wahl hier.'
+	},
 	platform: {
 		unknownCallback: {
 			title: 'Unbekannte Anmeldung',
@@ -809,9 +813,9 @@ export const GERMAN: Catalogue = {
 		},
 		rooms: {
 			openingNotice:
-				'Dieser Raum ist mit einem Microsoft-Teams-Chat verbunden. Folgendes gelangt nicht von der einen Seite zur anderen: die Textformatierung, die früheren Nachrichten des Teams-Chats, hier vorgenommene Änderungen und Löschungen, Umfragen, Sticker und Standorte sowie Karten und andere Teams-eigene Elemente.',
+				'Dieser Raum ist mit einem Microsoft-Teams-Chat verbunden. Folgendes gelangt nicht von der einen Seite zur anderen: die Textformatierung, die früheren Nachrichten des Teams-Chats, hier vorgenommene Änderungen und Löschungen, die Stimmen in Umfragen, Sticker und Standorte sowie Karten und andere Teams-eigene Elemente.',
 			openingNoticeEditsCross:
-				'Dieser Raum ist mit einem Microsoft-Teams-Chat verbunden. Folgendes gelangt nicht von der einen Seite zur anderen: die Textformatierung, die früheren Nachrichten des Teams-Chats, Umfragen, Sticker und Standorte sowie Karten und andere Teams-eigene Elemente.',
+				'Dieser Raum ist mit einem Microsoft-Teams-Chat verbunden. Folgendes gelangt nicht von der einen Seite zur anderen: die Textformatierung, die früheren Nachrichten des Teams-Chats, die Stimmen in Umfragen, Sticker und Standorte sowie Karten und andere Teams-eigene Elemente.',
 			inviteRevoked:
 				'Einladung zurückgezogen: In diesen Raum lädt nur die Bridge ein, und zwar nur die Personen des Teams-Chats, mit dem er verbunden ist.',
 			encrypted:

@@ -498,6 +498,10 @@ export const SPANISH: Catalogue = {
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
+	poll: {
+		label: 'Encuesta',
+		howToAnswer: 'Para responder, escriba aquí su elección.'
+	},
 	platform: {
 		unknownCallback: {
 			title: 'Inicio de sesión desconocido',
@@ -806,9 +810,9 @@ export const SPANISH: Catalogue = {
 		},
 		rooms: {
 			openingNotice:
-				'Esta sala está conectada a un chat de Microsoft Teams. No pasan de un lado a otro: el formato del texto, los mensajes anteriores del chat de Teams, las modificaciones y eliminaciones hechas aquí, las encuestas, los stickers y las ubicaciones, ni las tarjetas y otros elementos propios de Teams.',
+				'Esta sala está conectada a un chat de Microsoft Teams. No pasan de un lado a otro: el formato del texto, los mensajes anteriores del chat de Teams, las modificaciones y eliminaciones hechas aquí, los votos de las encuestas, los stickers y las ubicaciones, ni las tarjetas y otros elementos propios de Teams.',
 			openingNoticeEditsCross:
-				'Esta sala está conectada a un chat de Microsoft Teams. No pasan de un lado a otro: el formato del texto, los mensajes anteriores del chat de Teams, las encuestas, los stickers y las ubicaciones, ni las tarjetas y otros elementos propios de Teams.',
+				'Esta sala está conectada a un chat de Microsoft Teams. No pasan de un lado a otro: el formato del texto, los mensajes anteriores del chat de Teams, los votos de las encuestas, los stickers y las ubicaciones, ni las tarjetas y otros elementos propios de Teams.',
 			inviteRevoked:
 				'Invitación retirada: solo el puente invita a esta sala, y solo a las personas del chat de Teams al que está conectada.',
 			encrypted:

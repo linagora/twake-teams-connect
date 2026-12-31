@@ -494,6 +494,10 @@ export const VIETNAMESE: Catalogue = {
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
+	poll: {
+		label: 'Thăm dò ý kiến',
+		howToAnswer: 'Để trả lời, vui lòng viết lựa chọn của bạn tại đây.'
+	},
 	platform: {
 		unknownCallback: {
 			title: 'Đăng nhập không xác định',
@@ -798,9 +802,9 @@ export const VIETNAMESE: Catalogue = {
 		},
 		rooms: {
 			openingNotice:
-				'Phòng này được kết nối với một cuộc trò chuyện Microsoft Teams. Những nội dung sau không được chuyển qua lại giữa hai bên: định dạng văn bản, các tin nhắn cũ của cuộc trò chuyện Teams, các chỉnh sửa và việc xóa được thực hiện tại đây, các cuộc thăm dò ý kiến, nhãn dán và vị trí, cũng như thẻ và các thành phần khác riêng của Teams.',
+				'Phòng này được kết nối với một cuộc trò chuyện Microsoft Teams. Những nội dung sau không được chuyển qua lại giữa hai bên: định dạng văn bản, các tin nhắn cũ của cuộc trò chuyện Teams, các chỉnh sửa và việc xóa được thực hiện tại đây, phiếu bầu của các cuộc thăm dò ý kiến, nhãn dán và vị trí, cũng như thẻ và các thành phần khác riêng của Teams.',
 			openingNoticeEditsCross:
-				'Phòng này được kết nối với một cuộc trò chuyện Microsoft Teams. Những nội dung sau không được chuyển qua lại giữa hai bên: định dạng văn bản, các tin nhắn cũ của cuộc trò chuyện Teams, các cuộc thăm dò ý kiến, nhãn dán và vị trí, cũng như thẻ và các thành phần khác riêng của Teams.',
+				'Phòng này được kết nối với một cuộc trò chuyện Microsoft Teams. Những nội dung sau không được chuyển qua lại giữa hai bên: định dạng văn bản, các tin nhắn cũ của cuộc trò chuyện Teams, phiếu bầu của các cuộc thăm dò ý kiến, nhãn dán và vị trí, cũng như thẻ và các thành phần khác riêng của Teams.',
 			inviteRevoked:
 				'Lời mời đã bị thu hồi: chỉ cầu nối mới mời vào phòng này, và chỉ mời những người trong cuộc trò chuyện Teams được kết nối với phòng.',
 			encrypted:

@@ -131,12 +131,12 @@ export interface TimelineContent {
 // The bridge bot's opening notice in French, the language of a bridge that has no other (docs/
 // decisions.md, 2026-12-14): the first message of every portal room of such a bridge.
 export const FRENCH_OPENING_NOTICE =
-	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
+	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les votes des sondages, les autocollants et les localisations, ni les cartes et autres éléments propres à Teams.';
 
 // The same where the tenant consented to the bridge editing and deleting in Teams, from which the
 // edits and deletions made in Twake Chat cross (#404).
 export const FRENCH_OPENING_NOTICE_EDITS_CROSS =
-	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.';
+	'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les votes des sondages, les autocollants et les localisations, ni les cartes et autres éléments propres à Teams.';
 
 // The opening notice of a bridge of any language, in either of its two texts: the notices a test
 // waits for are those a message brings, which the opening notice is not (#352).

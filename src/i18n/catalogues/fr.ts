@@ -499,6 +499,10 @@ export const FRENCH: Catalogue = {
 			return size === null ? until : `${formats.size(size)}, ${until}`;
 		}
 	},
+	poll: {
+		label: 'Sondage',
+		howToAnswer: 'Pour répondre, écrivez votre choix ici.'
+	},
 	platform: {
 		unknownCallback: {
 			title: 'Connexion inconnue',
@@ -809,9 +813,9 @@ export const FRENCH: Catalogue = {
 		},
 		rooms: {
 			openingNotice:
-				'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.',
+				'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les modifications et suppressions faites ici, les votes des sondages, les autocollants et les localisations, ni les cartes et autres éléments propres à Teams.',
 			openingNoticeEditsCross:
-				'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les sondages, autocollants et localisations, ni les cartes et autres éléments propres à Teams.',
+				'Ce salon est relié à une discussion Microsoft Teams. Ne passent pas d’un côté à l’autre : la mise en forme du texte, les anciens messages de la discussion Teams, les votes des sondages, les autocollants et les localisations, ni les cartes et autres éléments propres à Teams.',
 			inviteRevoked:
 				'Invitation retirée : seule la passerelle invite dans ce salon, et seulement les personnes de la discussion Teams à laquelle il est relié.',
 			encrypted:
