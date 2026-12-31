@@ -4653,3 +4653,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: each refusal adds a row to the trace, which every organization shares and which is kept twelve months: a page or a script that repeats one would fill it with the same line.
 - Limits: two refusals that differ only by what the record leaves out, such as the id of a tenant or the person whom an allowlist entry named, are one for the trace, which keeps the first. The memory is the process's: a restart records each refusal once more.
 - Scope: `src/platform/trace/repeats.ts`, `src/platform/trace/recording.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The platform refuses a control plane token shorter than 16 characters
+
+- Decision: the platform stops at its start on a `CONTROL_PLANE_TOKEN` shorter than 16 characters, as the deploy guide already asked, and says which setting is wrong and why, never the value.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: this token is the only proof that the chat control plane has of the platform's calls.
+- Limits: the length is all that the platform checks: whoever installs it draws the token at random.
+- Scope: `src/platform/config.ts`, `docs/architecture.md`, `docs/deploy.md`.

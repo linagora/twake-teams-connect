@@ -176,7 +176,7 @@ const platformSchema = z
 		// Twake Workplace's chat control plane: its deployments' API, as `.../api/v1/deployments`, and
 		// the token it gives the platform, its own TEAMS_CONNECT_TOKEN.
 		CONTROL_PLANE_URL: setting(httpUrl),
-		CONTROL_PLANE_TOKEN: setting(z.string().min(1, 'Empty')),
+		CONTROL_PLANE_TOKEN: setting(z.string().min(16, 'Shorter than 16 characters')),
 		// Who the platform's calls to the control plane name as acting, an email address.
 		CONTROL_PLANE_ACTOR: setting(z.email('Not an email address')),
 		// Where Microsoft's sign-in and Graph are, for the tenant connections the platform makes

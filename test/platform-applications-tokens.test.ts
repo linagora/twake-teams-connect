@@ -96,6 +96,12 @@ describe("the platform's tokens for Twake Pro and the Twake dashboard", () => {
 			key: 'PLATFORM_TWAKE_PRO_TOKEN',
 			settings: { PLATFORM_TWAKE_PRO_TOKEN: 'a-twake-pro-token-too-short' },
 			problem: 'Shorter than 32 characters'
+		},
+		{
+			refused: "a control plane token that is too short, which the platform's calls to it carry",
+			key: 'CONTROL_PLANE_TOKEN',
+			settings: { CONTROL_PLANE_TOKEN: 'too-short-token' },
+			problem: 'Shorter than 16 characters'
 		}
 	])(
 		'stops at startup on $refused',
