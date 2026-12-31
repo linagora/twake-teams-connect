@@ -187,6 +187,22 @@ expect 'platform published image' \
 		--show-only templates/platform/deployment.yaml | sed -n 's/^ *image: //p')" \
 	'ghcr.io/linagora/twake-teams-connect:sha-0123456'
 
+# With a digest, each service runs the image that was checked, whatever its tag names since.
+digest=sha256:$(printf '0123456789abcdef%.0s' 1 2 3 4)
+by_digest=(--set image.tag=sha-0123456 --set "image.digest=$digest")
+for rendered in render_bridge_deployment render_notification_deployment render_platform_deployment; do
+	expect "image by its digest, $rendered" \
+		"$("$rendered" "${by_digest[@]}" | sed -n 's/^ *image: //p')" \
+		"ghcr.io/linagora/twake-teams-connect:sha-0123456@$digest"
+done
+expect 'version beside a digest' \
+	"$(render_bridge_deployment "${by_digest[@]}" | sed -n 's/^ *app.kubernetes.io\/version: //p' | sort -u)" \
+	'"sha-0123456"'
+for wrong in sha-0123456 "${digest%?}" "$digest@"; do
+	expect_refusal "digest $wrong" 'image.digest is sha256: and 64 hexadecimal digits' \
+		"${secret[@]}" --set "image.digest=$wrong"
+done
+
 # One process at a time, upgrades included, as non-root on a read-only root filesystem, with the
 # probes the bridge serves.
 expect 'replicas' "$(field_values replicas "${secret[@]}")" '1 '

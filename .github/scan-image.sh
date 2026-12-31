@@ -3,10 +3,13 @@
 # has a fix, unless tolerated-image-advisories, beside this script, lists it until a later day, and
 # when the scanner gives no report. Grype reads Debian's packages, npm's, and Node's own version.
 #
-# Usage: .github/scan-image.sh <image>
+# With a file, it also writes there what it read in the image, as a list in CycloneDX JSON.
+#
+# Usage: .github/scan-image.sh <image> [<file>]
 set -euo pipefail
 
 image=$1
+list=${2:-}
 tolerated="$(dirname "$0")/tolerated-image-advisories"
 
 # The checksum keeps a release that is replaced after this line was written from running in CI: the
@@ -21,8 +24,9 @@ curl -sSfL --retry 3 -o "$work/grype.tar.gz" \
 sha256sum --check --quiet <<< "$checksum  $work/grype.tar.gz"
 tar -xz -C "$work" -f "$work/grype.tar.gz" grype
 
-# The image alone, never a registry's of the same name.
-"$work/grype" --quiet --output json "docker:$image" > "$work/report.json"
+# The image alone, never a registry's of the same name. One read of it gives both files.
+"$work/grype" --quiet --output "json=$work/report.json" \
+  --output "cyclonedx-json=${list:-$work/list.json}" "docker:$image"
 # All it found, whatever the severity and with a fix or not, by kind of package.
 jq -r '"\(.matches | length) advisories known in \(.distro.name) \(.distro.version): \(
   .matches | group_by(.artifact.type) | map("\(length) \(.[0].artifact.type)") | join(", "))"

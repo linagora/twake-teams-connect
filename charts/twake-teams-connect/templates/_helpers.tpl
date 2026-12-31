@@ -14,8 +14,13 @@ app.kubernetes.io/name: twake-teams-connect
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
+{{- /* Its digest follows its tag once the values name it: Kubernetes then pulls by the digest alone */}}
 {{- define "twake-teams-connect.image" -}}
-{{ .Values.image.repository }}:{{ include "twake-teams-connect.imageTag" . }}
+{{- $digest := .Values.image.digest -}}
+{{- if and $digest (not (regexMatch "^sha256:[0-9a-f]{64}$" $digest)) -}}
+{{- fail "image.digest is sha256: and 64 hexadecimal digits" -}}
+{{- end -}}
+{{ .Values.image.repository }}:{{ include "twake-teams-connect.imageTag" . }}{{ with $digest }}@{{ . }}{{ end }}
 {{- end }}
 
 {{- /* One hardening for every Deployment of the chart, so that no service drifts from it */}}
