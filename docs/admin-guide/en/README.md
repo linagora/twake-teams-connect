@@ -276,6 +276,12 @@ A backup of the database holds what the bridge erased until the backup expires. 
 
 A message deleted in Microsoft Teams thus disappears from Twake Chat, however old it is, as long as its room is open. If LINAGORA set a time, an edit, a deletion or a reaction no longer crosses past it: the other side keeps the message as it was, and the bridge bot says so to the person who edits or deletes it in Twake Chat. A person whose link stayed broken for longer than that time does not find the older messages of that period in Twake Chat when they link again.
 
+### If a tenant deletes its messages after a time
+
+A retention rule of Microsoft 365 may delete the messages of Microsoft Teams chats past an age. It deletes them for everyone in the chat: the rule of one organization is enough, even where the others have none ([Messages unexpectedly deleted by retention policies](https://learn.microsoft.com/en-us/troubleshoot/microsoftteams/teams-im-presence/messages-unexpectedly-deleted-retention-policy), updated 2026-11-09, read 2026-12-31).
+
+The bridge takes out of Twake Chat each message whose deletion Microsoft notifies, however old it is. Microsoft's documentation does not say whether it notifies those of a retention rule too, and a run started on 2026-12-31 has to show it. Until then, count on these messages staying in Twake Chat. The administrator of a tenant that has such a rule tells the organization admin its time before connecting the tenant.
+
 ## LINAGORA's onboarding app
 
 LINAGORA registers, in its own Microsoft tenant, a second app next to the one the bridge acts through: the onboarding app. It exists so that the platform can set a tenant up for a tenant admin, in that admin's own session. Where a connection URL's page offers it, the tenant admin signs in to the onboarding app and accepts its consent page for their own account alone. The platform then adds the bridge's app to the tenant, grants it its six permissions for every account of the tenant, which Microsoft's page does not show, invites the guest accounts that a partner tenant lacks, assigns the app to the accounts of the people whom the allowlist names for the tenant, requires assignment, deletes the onboarding app from the tenant and keeps no token. What a session leaves, the tenant admin does by hand or with a script, as the tenant pages say. The onboarding app is apart from the bridge's app on purpose: a consent to an app covers every permission registered on it, so the consent to the bridge's app never grants anything of the setup.

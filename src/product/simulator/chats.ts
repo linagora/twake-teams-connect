@@ -664,6 +664,25 @@ export class SimulatedChats {
 		}));
 	}
 
+	// The retention rule of an organization of the chat erases the message, for everyone in it (Messages
+	// unexpectedly deleted by retention policies, updated 2026-11-09, read 2026-12-31): Teams serves and
+	// lists it no more, and Graph notifies it as deleted. No Microsoft page tells what Graph does then,
+	// and no run saw it yet (#574): a test loses the notification for a Graph that tells nothing.
+	async eraseMessage(chatId: string, messageId: string): Promise<PostedMessage | null> {
+		const chat = this.#chats.get(chatId);
+		const messages = this.#messages.get(chatId);
+		const message = this.#findMessage(chatId, messageId);
+		if (chat === undefined || messages === undefined || message === null) return null;
+		messages.splice(messages.indexOf(message), 1);
+		const deliveries = await this.#graph.notifyMessage(
+			chat.memberIds,
+			chatId,
+			messageId,
+			'deleted'
+		);
+		return { message, deliveries };
+	}
+
 	// The writer edits the message's text, which sets when it was edited (chatMessage, read
 	// 2026-12-07); that Graph then serves the new body and notifies the edit as updated is inferred
 	// (docs/research/2026-12-07-beyond-plain-text.md). The images and files stay as they were. What

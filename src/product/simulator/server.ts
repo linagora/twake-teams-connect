@@ -544,6 +544,16 @@ export function makeSimulatorServer(
 		}
 	);
 
+	// A retention rule erases the message.
+	app.delete<{ Params: { chatId: string; messageId: string } }>(
+		'/_control/chats/:chatId/messages/:messageId',
+		async (request, reply) => {
+			const erased = await chats.eraseMessage(request.params.chatId, request.params.messageId);
+			if (erased === null) return reply.code(404).send({ error: 'Unknown chat or message' });
+			return makePostedView(erased);
+		}
+	);
+
 	app.post<{ Params: { chatId: string; messageId: string } }>(
 		'/_control/chats/:chatId/messages/:messageId/deletion',
 		async (request, reply) => {

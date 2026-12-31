@@ -65,9 +65,13 @@ export function countReactionsTakenBack({ hidden, sentTakenBack }: ReactionChang
 	return new Set([...hidden.map(({ eventId }) => eventId), ...sentTakenBack]).size;
 }
 
+// A message with the reactions Teams lists of it: none for a deleted one, which Teams may no longer
+// serve.
+type MessageReactions = Pick<TeamsMessage, 'chatId' | 'id' | 'reactions'>;
+
 // The message whose reactions cross: its portal room, and the event it became there.
 export interface ReactedMessage {
-	readonly message: TeamsMessage;
+	readonly message: MessageReactions;
 	readonly room: Pick<PortalRoom, 'roomId' | 'chatType' | 'teamsUserId' | 'isHandedToBot'>;
 	readonly eventId: string;
 	readonly ids: LogIds;
@@ -356,7 +360,7 @@ interface Reactors {
 // already as theirs.
 function findListedReactions(
 	deps: ReactionDeps,
-	message: TeamsMessage,
+	message: MessageReactions,
 	{ links, sentRows }: Reactors,
 	ids: LogIds
 ): ListedReaction[] {
@@ -390,7 +394,7 @@ function findListedReactions(
 // which would not match the account's own. A record whose link ended, or with no key, counts as
 // listed, since nothing is to be taken back for it.
 function isSentReactionListed(
-	message: TeamsMessage,
+	message: MessageReactions,
 	sent: RecordedReaction,
 	sentLinks: readonly LinkRow[]
 ): boolean {
@@ -442,7 +446,7 @@ async function fetchShownReactions(
 // The row of a reaction, without its event: its key, as a digest, which the database holds rather
 // than the emoji.
 function makeRow(
-	message: TeamsMessage,
+	message: MessageReactions,
 	user: TeamsUser,
 	key: string
 ): Omit<ShownReaction, 'eventId'> {
