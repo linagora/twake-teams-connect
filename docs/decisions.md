@@ -4533,3 +4533,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: each copy would be read and uploaded again, up to 100 MiB each, into the homeserver's media store.
 - Limits: two addresses of one file differ for the bridge, which cannot tell them apart without a call to Microsoft: a message may still copy a file once for each address, ten files at most. The bridge keeps no budget of the bytes it copies per chat or per day, which belongs to the homeserver, whose store it is.
 - Scope: `src/product/graph/protocol.ts`, `test/attached-files.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The bridge reads a download from Microsoft up to a bound
+
+- Decision: the Graph adapter reads a file no further than the bytes its caller takes, a hosted image no further than 25 MiB and a profile photo no further than 10 MiB. It counts the bytes as they come, does not read a body that declares more in its `Content-Length`, and cancels one that goes past the bound, which is answered UNSUPPORTED. The homeserver's media download and the Graph client share one bounded reader, `src/infra/body.ts`.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge holds each content whole in memory. A file's size comes in a call before its download, and its owner may change the file between the two. Microsoft documents no size for a hosted content or a photo that is read (Send chatMessage, updated 2026-05-19, gives 4 MB for a hosted content sent, and Get profilePhoto, updated 2025-11-24, none, both read on 2026-12-31): both bounds are the bridge's, several times what a client sends.
+- Limits: a profile photo past 10 MiB gives its ghost no avatar. The simulator holds no such bound, its images being what a test posts. The JSON of an answer and the body of an error are read whole, within the 30 seconds of a call.
+- Scope: `src/infra/body.ts`, `src/product/port.ts`, `src/product/graph/`, `test/body-limit.test.ts`, `test/graph-content-reads.test.ts`, `docs/architecture.md`.

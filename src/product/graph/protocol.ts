@@ -596,7 +596,8 @@ export function isAboutLicence(message: string): boolean {
 // numbers of a token endpoint's error, the error its WWW-Authenticate challenge named, such as
 // insufficient_claims for a claims challenge, the setting of the tenant that the words of its
 // message name, where they do, and whether they name a licence; an answer the bridge did not expect;
-// or none, for a request that never left the bridge or one whose answer did not come.
+// a content that goes past the bytes the caller takes, which is read no further; or none, for a
+// request that never left the bridge or one whose answer did not come.
 export type CallFailure =
 	| {
 			readonly kind: 'answered';
@@ -609,6 +610,7 @@ export type CallFailure =
 			readonly namesLicence: boolean;
 	  }
 	| { readonly kind: 'unexpected' }
+	| { readonly kind: 'tooLarge' }
 	| { readonly kind: 'unsent' }
 	| { readonly kind: 'unanswered' };
 
@@ -637,6 +639,7 @@ export function toAdapterFailure(failure: CallFailure): FailedResult {
 		return { ok: false, failure: 'TRANSIENT' };
 	}
 	if (failure.kind === 'unexpected') return { ok: false, failure: 'REFUSED' };
+	if (failure.kind === 'tooLarge') return { ok: false, failure: 'UNSUPPORTED' };
 	const { status, retryAfterMs } = failure;
 	const wait = retryAfterMs === null ? {} : { retryAfterMs };
 	if (status === 401) return { ok: false, failure: 'SIGN_IN_REQUIRED' };
