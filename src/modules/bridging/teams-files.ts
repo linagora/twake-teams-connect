@@ -5,14 +5,16 @@ import {
 	type Poster
 } from '../../homeserver/gateway.js';
 import type { LogIds } from '../../infra/errors.js';
-import type { LinkAccess, MessageFile } from '../../product/port.js';
+import type { LinkAccess, MessageFile, TeamsUser } from '../../product/port.js';
 import { fetchCachedAccess, type AccessCache, type LinkAccessDeps } from '../link/access.js';
+import type { LinkRow } from './member-links.js';
 import {
 	countRateLimited,
 	isBounded,
 	isTemporary,
 	makeFailedCall,
 	makeUploadFailure,
+	type FailedCall,
 	type MayWait,
 	type TemporaryFailure
 } from './retry.js';
@@ -47,12 +49,15 @@ export type FileUploads =
 	| { readonly kind: 'waiting'; readonly ids: LogIds };
 
 // The files the poster uploads, with the files access of the link whose subscription notified the
-// message.
+// message, the message's writer, and the links of the chat's internal users, to whom the portal room
+// shows the files.
 export interface FileSource {
 	readonly linkId: string;
 	readonly accesses: AccessCache;
 	readonly poster: Poster;
 	readonly files: readonly PendingFile[];
+	readonly writer: TeamsUser | null;
+	readonly recipients: readonly LinkRow[];
 	readonly mayWait: MayWait;
 	readonly isOutOfTime: IsOutOfTime;
 	readonly ids: LogIds;
@@ -86,6 +91,12 @@ type FileUpload =
 
 const MISSED: FileUpload = { kind: 'missed' };
 
+// Whether the chat's internal users open a file in Teams, or the failure that holds the message back.
+type Readers =
+	| { readonly kind: 'all' }
+	| { readonly kind: 'some' }
+	| Extract<FileUploads, { kind: 'postponed' }>;
+
 // The largest upload of a homeserver that names none: Synapse's default max_upload_size, "50M"
 // (synapse/config/repository.py of matrixdotorg/synapse:v1.160.0, read 2026-12-12), which its
 // parse_size reads as 50 × 1024 × 1024 bytes.
@@ -111,7 +122,8 @@ export const MAX_FILES_READ = 10;
 // homeserver did not answer postpones it with no bound. A link that broke since its message was
 // read, or whose access token Microsoft refused to a file's read, holds the message back until its
 // relink. Files beyond the bound of a message, or that come when the time of its notification is
-// used, are missed with no call to Microsoft.
+// used, are missed with no call to Microsoft. A file that one of the chat's internal users may not
+// open in Teams is missed too: the portal room would show it to them.
 export async function uploadFiles(deps: FileRelayDeps, source: FileSource): Promise<FileUploads> {
 	const { files, ids } = source;
 	if (files.length === 0) return { kind: 'uploaded', uploaded: [], missed: [] };
@@ -174,11 +186,12 @@ function logUnread(deps: FileRelayDeps, budget: ReadBudget, total: number, ids: 
 
 async function uploadFile(
 	deps: FileRelayDeps,
-	{ poster, mayWait, ids }: FileSource,
+	source: FileSource,
 	access: LinkAccess,
 	{ index, file }: PendingFile,
 	maxBytes: number
 ): Promise<FileUpload> {
+	const { poster, mayWait, ids } = source;
 	const fileIds = { ...ids, file: index };
 	const read = await deps.adapter.readFile(access, file, maxBytes);
 	if (!read.ok) {
@@ -190,7 +203,10 @@ async function uploadFile(
 		deps.logger.warn({ ...fileIds, failure: read.failure }, 'file not read');
 		return MISSED;
 	}
-	const { bytes, contentType } = read.value;
+	const { bytes, contentType, creatorId } = read.value;
+	const readers = await findReaders(deps, source, file, creatorId, fileIds);
+	if (readers.kind === 'postponed') return readers;
+	if (readers.kind === 'some') return MISSED;
 	const upload = await deps.gateway.uploadMedia(poster, {
 		bytes,
 		contentType,
@@ -214,6 +230,65 @@ async function uploadFile(
 	}
 	deps.logger.warn(failureIds, 'file not uploaded');
 	return MISSED;
+}
+
+// Whether each of the chat's internal users opens the file in Teams. The bridge reads it with the
+// account of one of them, and a message may name any file that this account opens, which the others
+// may not. Teams shares a file with the chat's members as its sender attaches it: one that the
+// message's writer made crosses with no more question. Any other crosses once each of the others'
+// accounts opens it too, asked one after the other while the time of the notification lasts. An
+// account the bridge cannot ask, as one whose link is broken, opens nothing.
+async function findReaders(
+	deps: FileRelayDeps,
+	{ linkId, accesses, writer, recipients, mayWait, isOutOfTime, ids }: FileSource,
+	file: MessageFile,
+	creatorId: string | null,
+	fileIds: LogIds
+): Promise<Readers> {
+	if (creatorId !== null && creatorId.toLowerCase() === writer?.teamsUserId.toLowerCase()) {
+		return { kind: 'all' };
+	}
+	for (const { id: readerLinkId } of recipients) {
+		if (readerLinkId === linkId) continue;
+		const readerIds = { ...fileIds, readerLinkId };
+		if (isOutOfTime()) {
+			deps.logger.warn({ ...readerIds, reason: 'out of time' }, 'file not shown to some');
+			return { kind: 'some' };
+		}
+		const reader = await askReader(deps, readerLinkId, accesses, file, readerIds);
+		if (reader.isOpen) continue;
+		const { call } = reader;
+		if (call !== null) {
+			countRateLimited(deps.metrics, call);
+			const cause = { reason: `file's readers ${call.failure}`, call };
+			if (isTemporary(call.failure) && mayWait(cause)) return makePostponed(cause, ids);
+		}
+		deps.logger.warn({ ...readerIds, failure: call?.failure ?? 'ended' }, 'file not shown to some');
+		return { kind: 'some' };
+	}
+	return { kind: 'all' };
+}
+
+type ReaderAnswer =
+	| { readonly isOpen: true }
+	// The call Teams refused, or null for a link that ended meanwhile.
+	| { readonly isOpen: false; readonly call: FailedCall | null };
+
+// Whether the account of a link opens the file, as its files access tells it.
+async function askReader(
+	deps: FileRelayDeps,
+	linkId: string,
+	accesses: AccessCache,
+	file: MessageFile,
+	ids: LogIds
+): Promise<ReaderAnswer> {
+	const fresh = await fetchCachedAccess(deps, linkId, accesses, ids, 'files');
+	if (fresh.kind === 'ended') return { isOpen: false, call: null };
+	if (fresh.kind === 'failed') {
+		return { isOpen: false, call: makeFailedCall('refreshFileAccess', fresh) };
+	}
+	const found = await deps.adapter.findFile(fresh.access, file);
+	return found.ok ? { isOpen: true } : { isOpen: false, call: makeFailedCall('findFile', found) };
 }
 
 function makePostponed(

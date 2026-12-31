@@ -475,6 +475,13 @@ export function makeSimulatorAdapter(options: SimulatorAdapterOptions): TeamsAda
 			callMicrosoft('readFile', toAdapterFailure, async () =>
 				toFileContent(await chats.readFile(access.accessToken, file.location), maxBytes)
 			),
+		findFile: (access, file) =>
+			callMicrosoft('findFile', toAdapterFailure, async () => {
+				const found = await chats.readFile(access.accessToken, file.location, 'findFile');
+				return 'value' in found
+					? { ok: true, value: null }
+					: toAdapterFailure(makeStatusFailure(found.status));
+			}),
 		readUserPhoto: (access, user) =>
 			callMicrosoft('readUserPhoto', toAdapterFailure, async () =>
 				toImageContent(await chats.readPhoto(access.accessToken, user.teamsUserId))
@@ -637,9 +644,9 @@ function toFileContent(
 	maxBytes: number
 ): AdapterResult<FileContent> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
-	const { bytes, contentType } = answer.value;
+	const { bytes, contentType, creatorId } = answer.value;
 	if (bytes.byteLength > maxBytes) return { ok: false, failure: 'UNSUPPORTED' };
-	return { ok: true, value: { bytes, contentType } };
+	return { ok: true, value: { bytes, contentType, creatorId } };
 }
 
 // The chats whose last message came after the date, in Graph's order, newest first.

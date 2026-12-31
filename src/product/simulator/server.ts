@@ -64,11 +64,19 @@ const pastedImage = z.object({
 	height: z.number().int().positive().nullable().default(null),
 	readable: z.boolean().default(true)
 });
-// A file attached to a message: its name, its media type and its bytes in base64.
+// A file attached to a message: its name, its media type and its bytes in base64, and who made it
+// and opens it when it stands elsewhere than in its sender's OneDrive.
 const attachedFile = z.object({
 	name: z.string().min(1).max(255),
 	contentType: z.string().min(1),
-	base64: z.base64()
+	base64: z.base64(),
+	elsewhere: z
+		.object({
+			creatorId: z.string().min(1).nullable(),
+			readerIds: z.array(z.string().min(1))
+		})
+		.nullable()
+		.default(null)
 });
 const messageContent = z.object({
 	content: z.string(),

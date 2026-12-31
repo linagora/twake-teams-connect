@@ -19,6 +19,7 @@ import {
 	type LinkAccess,
 	type LinkedAccount,
 	type ListedMessage,
+	type MessageFile,
 	type RefreshedAccess,
 	type Subscription,
 	type TeamsAdapter,
@@ -201,8 +202,24 @@ const chatSchema = z.object({
 		)
 });
 
-// A drive item's size, in bytes (run R3, 2026-12-12).
-const driveItemSchema = z.object({ size: z.number().int().nonnegative() });
+// A drive item's size, in bytes (run R3, 2026-12-12), and who made it, an identity set whose user may
+// be absent (driveItem and identitySet resource types). No run read `createdBy` of a file attached
+// in a chat: without it, the bridge takes the file for one its sender did not make.
+const driveItemSchema = z.object({
+	size: z.number().int().nonnegative(),
+	createdBy: z
+		.object({ user: z.object({ id: z.string().nullish() }).nullish() })
+		.nullish()
+		.transform((createdBy) => createdBy?.user?.id ?? null)
+});
+
+// What tells that an account opens a drive item.
+const foundItemSchema = z.object({ id: z.string() });
+
+// The drive item of a file attached to a message, by the file's URL.
+function makeDriveItemPath(file: MessageFile): string {
+	return `/shares/${makeShareId(file.location)}/driveItem`;
+}
 
 // An aadUserConversationMember names the user and their tenant (feasibility study, §4.5), with
 // their address and roles (aadUserConversationMember, updated 2025-11-04, read 2026-12-06).
@@ -670,12 +687,12 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 		},
 		// The drive item's size comes first, so that a file too large is never downloaded.
 		readFile: async (access, file, maxBytes) => {
-			const path = `/shares/${makeShareId(file.location)}/driveItem`;
+			const path = makeDriveItemPath(file);
 			const item = await fetchGraph(
 				deps,
 				'readFile',
 				access.accessToken,
-				{ method: 'GET', path, query: { $select: 'size' } },
+				{ method: 'GET', path, query: { $select: 'size,createdBy' } },
 				driveItemSchema
 			);
 			if (!item.ok) return toAdapterFailure(item.failure);
@@ -687,7 +704,19 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				{ method: 'GET', path: `${path}/content` },
 				maxBytes
 			);
-			return content.ok ? content : toAdapterFailure(content.failure);
+			return content.ok
+				? { ok: true, value: { ...content.value, creatorId: item.value.createdBy } }
+				: toAdapterFailure(content.failure);
+		},
+		findFile: async (access, file) => {
+			const item = await fetchGraph(
+				deps,
+				'findFile',
+				access.accessToken,
+				{ method: 'GET', path: makeDriveItemPath(file), query: { $select: 'id' } },
+				foundItemSchema
+			);
+			return item.ok ? { ok: true, value: null } : toAdapterFailure(item.failure);
 		},
 		// GET /users/{id}/photo/$value answers the photo's bytes, or 404 for a user without one: "If no
 		// photo exists, the operation returns 404 Not Found." (Get profilePhoto, updated 2025-11-24,

@@ -98,19 +98,30 @@ export interface SimulatedAttachment {
 	readonly name: string | null;
 }
 
-// A file a member attaches to a message.
+// A file a member attaches to a message, from their own device unless it says otherwise.
 export interface AttachedFile {
 	readonly name: string;
 	readonly contentType: string;
 	readonly bytes: Uint8Array;
+	readonly elsewhere?: FileElsewhere | null;
+}
+
+// A file that stands somewhere else than the OneDrive of the member who attaches it, a site for
+// example: who made it, null where Teams names nobody, and the accounts that open it, whoever the
+// chat holds.
+export interface FileElsewhere {
+	readonly creatorId: string | null;
+	readonly readerIds: readonly string[];
 }
 
 // A file the simulator keeps in its sender's OneDrive, as the Teams client does, and the chat whose
-// members it is shared with.
+// members it is shared with; or one kept elsewhere, with the accounts that open it.
 export interface SimulatedFile {
 	readonly chatId: string;
 	readonly contentType: string;
 	readonly bytes: Uint8Array;
+	readonly creatorId: string | null;
+	readonly readerIds: readonly string[] | null;
 }
 
 // What a member's message holds besides its HTML: the images pasted after it, the files attached to
@@ -196,6 +207,7 @@ export interface SimulatedRead {
 		| 'readMessage'
 		| 'readImage'
 		| 'readFile'
+		| 'findFile'
 		| 'readUserPhoto'
 		| 'listMembers'
 		| 'listChatsSince'
@@ -825,18 +837,22 @@ export class SimulatedChats {
 	}
 
 	// GET /shares/{share-id}/driveItem/content, by the file's URL, for an account whose access reads
-	// files and who is a member of the chat the file was attached in.
-	async readFile(accessToken: string, location: string): Promise<GraphAnswer<SimulatedFile>> {
+	// files and who opens the file: a member of the chat it was attached in, or one of those who open
+	// a file kept elsewhere. GET /shares/{share-id}/driveItem answers the same accounts.
+	async readFile(
+		accessToken: string,
+		location: string,
+		operation: 'readFile' | 'findFile' = 'readFile'
+	): Promise<GraphAnswer<SimulatedFile>> {
 		await this.#microsoft.waitToAnswer();
 		const file = this.#files.get(location);
-		this.#recordRead(accessToken, 'readFile', file?.chatId ?? null, null);
+		this.#recordRead(accessToken, operation, file?.chatId ?? null, null);
 		const user = this.#microsoft.findAccount(accessToken);
 		if (user === null) return { status: 401 };
 		if (!this.#microsoft.hasFileAccess(accessToken)) return { status: 403 };
 		if (file === undefined) return { status: 404 };
-		const chat = this.#chats.get(file.chatId);
-		if (chat === undefined || !chat.memberIds.includes(user.id)) return { status: 403 };
-		return { status: 200, value: file };
+		const readerIds = file.readerIds ?? this.#chats.get(file.chatId)?.memberIds ?? [];
+		return readerIds.includes(user.id) ? { status: 200, value: file } : { status: 403 };
 	}
 
 	// GET /users/{id}/photo/$value. Graph answered 403 ForbiddenByPolicy to a guest account's access
@@ -1180,13 +1196,24 @@ export class SimulatedChats {
 		return { message: updated, deliveries };
 	}
 
-	// Keeps the file in the sender's OneDrive, shared with the chat's members, and names it in a
-	// reference attachment, whose id is a GUID as the eTag of a drive item holds one (the media
-	// note, B.2).
+	// Keeps the file in the sender's OneDrive, shared with the chat's members, or in a site for one
+	// that stands elsewhere, and names it in a reference attachment, whose id is a GUID as the eTag of
+	// a drive item holds one (the media note, B.2).
 	#keepFile(chatId: string, senderId: string, file: AttachedFile): SimulatedAttachment {
 		const id = randomUUID();
-		const location = `https://simulator-my.sharepoint.test/personal/${encodeURIComponent(senderId)}/Documents/Microsoft%20Teams%20Chat%20Files/${id}/${encodeURIComponent(file.name)}`;
-		this.#files.set(location, { chatId, contentType: file.contentType, bytes: file.bytes });
+		const elsewhere = file.elsewhere ?? null;
+		const folder =
+			elsewhere === null
+				? `https://simulator-my.sharepoint.test/personal/${encodeURIComponent(senderId)}/Documents/Microsoft%20Teams%20Chat%20Files`
+				: 'https://simulator.sharepoint.test/sites/team/Shared%20Documents';
+		const location = `${folder}/${id}/${encodeURIComponent(file.name)}`;
+		this.#files.set(location, {
+			chatId,
+			contentType: file.contentType,
+			bytes: file.bytes,
+			creatorId: elsewhere === null ? senderId : elsewhere.creatorId,
+			readerIds: elsewhere?.readerIds ?? null
+		});
 		return { id, contentType: 'reference', content: null, contentUrl: location, name: file.name };
 	}
 

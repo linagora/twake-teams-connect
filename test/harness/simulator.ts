@@ -28,11 +28,13 @@ export interface PastedImage {
 	readonly readable?: boolean;
 }
 
-// A file a member attaches to a message, which the simulator keeps in their OneDrive.
+// A file a member attaches to a message, which the simulator keeps in their OneDrive, or elsewhere,
+// with who made it and who opens it there.
 export interface AttachedFile {
 	readonly name: string;
 	readonly contentType: string;
 	readonly bytes: Uint8Array;
+	readonly elsewhere?: { readonly creatorId: string | null; readonly readerIds: readonly string[] };
 }
 
 const issuedTokens = z.object({ tokens: z.array(z.string()) });
