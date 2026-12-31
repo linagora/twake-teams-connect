@@ -598,6 +598,7 @@ const SAMPLES: Samples = {
 		return sample({ kind: 'filesNotShown', names }, () => names);
 	}),
 	attachmentsNotShown: [sample({ kind: 'attachmentsNotShown' })],
+	textCut: [sample({ kind: 'textCut' })],
 	reactionNotSent: [sample({ kind: 'reactionNotSent' })],
 	reactionNotTakenBack: [sample({ kind: 'reactionNotTakenBack' })],
 	editNotSent: [sample({ kind: 'editNotSent' })],

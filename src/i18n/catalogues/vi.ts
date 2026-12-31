@@ -777,6 +777,8 @@ export const VIETNAMESE: Catalogue = {
 					: `Các tệp ${formats.list(names.map((name) => `“${name}”`))} được gửi trong Teams không thể chuyển sang đây: vui lòng mở Teams để xem các tệp.`,
 			attachmentsNotShown:
 				'Một thành phần trong tin nhắn được gửi trong Teams, chẳng hạn một thẻ, không thể hiển thị tại đây: vui lòng mở Teams để xem.',
+			textCut:
+				'Một tin nhắn được gửi trong Teams quá dài để hiển thị đầy đủ tại đây: vui lòng mở Teams để đọc phần cuối.',
 			editNotSent:
 				'Chỉnh sửa của bạn không được chuyển đến Teams: những người trò chuyện với bạn trong Teams vẫn thấy tin nhắn này như khi bạn gửi.',
 			deletionNotSent:

@@ -788,6 +788,8 @@ export const GERMAN: Catalogue = {
 					: `Die in Teams gesendeten Dateien ${formats.list(names.map((name) => `„${name}“`))} konnten nicht übermittelt werden: Öffnen Sie Teams, um sie zu sehen.`,
 			attachmentsNotShown:
 				'Ein Element einer in Teams gesendeten Nachricht, zum Beispiel eine Karte, kann hier nicht angezeigt werden: Öffnen Sie Teams, um es zu sehen.',
+			textCut:
+				'Eine in Teams gesendete Nachricht ist zu lang, um hier vollständig angezeigt zu werden: Öffnen Sie Teams, um das Ende zu lesen.',
 			editNotSent:
 				'Ihre Änderung wurde nicht an Teams übermittelt: Ihre Gesprächspartner in Teams sehen diese Nachricht so, wie Sie sie gesendet haben.',
 			deletionNotSent:

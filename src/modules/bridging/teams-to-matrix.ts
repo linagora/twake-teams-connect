@@ -1,3 +1,4 @@
+import { fitEventText, isCutText } from '../../homeserver/event-text.js';
 import { findShownText, isRedactedMessage } from '../../homeserver/events.js';
 import {
 	makeFailureIds,
@@ -966,7 +967,8 @@ async function ensureRoomToPostIn(
 // throttles holds the message back whole while its notification may wait. An image or a file that
 // will not cross leaves the rest of the message to cross, followed by a notice of the bridge bot in
 // reply to its first event, one for the images and one that names the files, and so does an
-// attachment the bridge shows nothing of, as a card, with a third notice (#11). That event stands
+// attachment the bridge shows nothing of, as a card, with a third notice (#11). A text longer than an
+// event may be shows its beginning, with a notice that sends to Teams for its end. That event stands
 // for the message in the message map, or the first notice when nothing else crossed, so that a
 // notification Graph repeats posts nothing twice.
 async function relay(
@@ -1003,11 +1005,12 @@ async function relay(
 	// Only the message's first event answers the quoted one.
 	let { inReplyTo } = relayed;
 	const { sentAt } = relayed;
+	const shownText = fitEventText(text);
 	if (text !== '') {
 		const sent = await deps.gateway.sendText(
 			poster,
 			room.roomId,
-			text,
+			shownText.text,
 			transactionId,
 			inReplyTo,
 			sentAt
@@ -1082,6 +1085,7 @@ async function relay(
 	// A notice's transaction id holds the key of the first image or file it names, or tells it is the
 	// attachments' one.
 	const notices: { readonly key: string; readonly notice: Notice | ContentNotice }[] = [];
+	if (shownText.isCut) notices.push({ key: 'text', notice: { kind: 'textCut' } });
 	const [firstMissed] = missed;
 	if (firstMissed !== undefined) {
 		notices.push({
@@ -1337,9 +1341,10 @@ const NOTICED_EDITS: ReadonlySet<EditSkipReason> = new Set([
 // that took all its text away, or whose ghost left, gets a notice of the bridge bot in reply to that
 // event, since the room keeps showing what Teams no longer does (#11); a notice of the bot's own,
 // standing for a message nothing else of crossed, gets none, as a reply to it would read as about
-// the notice. A failure that may pass later holds the notification back, whose replacement or
-// notice goes again with the same transaction id; a refusal for good counts failed and is recorded
-// as handled too, so that the message's later updates, as its reactions, still cross.
+// the notice. An edit that makes the text longer than an event may be shows its beginning, with the
+// notice of a long message. A failure that may pass later holds the notification back, whose
+// replacement or notice goes again with the same transaction id; a refusal for good counts failed
+// and is recorded as handled too, so that the message's later updates, as its reactions, still cross.
 async function showEdit(
 	deps: TeamsToMatrixDeps,
 	message: TeamsMessage,
@@ -1355,7 +1360,7 @@ async function showEdit(
 	const reader = makeEventReader(deps.ghosts, room, message.sender, author);
 	const read = await deps.gateway.fetchEvent(reader, room.roomId, eventId);
 	if (!read.ok) return handleEditFailure(deps, message, editedAt, read.failure, eventIds);
-	const text = computePlainText(message.body);
+	const { text, isCut } = fitEventText(computePlainText(message.body));
 	const isBotEvent = read.value.sender === deps.gateway.botUserId;
 	const shown = isBotEvent ? null : findShownText(read.value);
 	// Only the event's sender may replace it: null for an account the bridge has no right to act as.
@@ -1386,6 +1391,21 @@ async function showEdit(
 		deps.logger.info({ ...eventIds, reason: skipped }, 'edit not shown');
 		await saveMessageEdit(deps.database, message.chatId, message.id, editedAt);
 		return makeHandled('unsupported', eventIds);
+	}
+	// The notice goes first: once the edit shows, a notification that comes again finds the text as it
+	// is, and would tell nothing.
+	if (isCut && shown !== null && !isCutText(shown)) {
+		const noticed = await deps.gateway.sendNotice(
+			room.roomId,
+			renderNotice({ kind: 'textCut' }, deps.bridgeLanguage),
+			`${correlationId}.edit-notice.${editTransactionKey}`,
+			eventId,
+			null
+		);
+		if (!noticed.ok && noticed.failure.kind === 'transient') {
+			return handleHomeserverFailure(noticed.failure, 'notice', eventIds);
+		}
+		if (!noticed.ok) deps.logger.warn(makeFailureIds(noticed.failure, eventIds), 'notice not sent');
 	}
 	const transactionId = `${correlationId}.edit.${editTransactionKey}`;
 	const sent = await deps.gateway.sendTextEdit(poster, room.roomId, eventId, text, transactionId);

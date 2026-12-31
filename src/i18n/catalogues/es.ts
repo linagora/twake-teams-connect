@@ -785,6 +785,8 @@ export const SPANISH: Catalogue = {
 					: `Los archivos ${formats.list(names.map((name) => `«${name}»`))}, enviados en Teams, no se han podido transmitir: abra Teams para verlos.`,
 			attachmentsNotShown:
 				'Un elemento de un mensaje enviado en Teams, por ejemplo una tarjeta, no se puede mostrar aquí: abra Teams para verlo.',
+			textCut:
+				'Un mensaje enviado en Teams es demasiado largo para mostrarse aquí entero: abra Teams para leer el final.',
 			editNotSent:
 				'Su modificación no se ha transmitido a Teams: sus interlocutores de Teams ven este mensaje tal como lo envió.',
 			deletionNotSent:

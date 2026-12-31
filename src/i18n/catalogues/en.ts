@@ -767,6 +767,8 @@ export const ENGLISH: Catalogue = {
 					: `The files ${formats.list(names.map((name) => `“${name}”`))}, sent in Teams, could not be passed on: open Teams to see them.`,
 			attachmentsNotShown:
 				'An item in a message sent in Teams, such as a card, cannot be shown here: open Teams to see it.',
+			textCut:
+				'A message sent in Teams is too long to be shown here in full: open Teams to read the end of it.',
 			editNotSent:
 				'Your edit was not passed on to Teams: the other people in the Teams chat see this message as you sent it.',
 			deletionNotSent:

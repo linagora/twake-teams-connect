@@ -6,6 +6,7 @@ import { CATALOGUES } from '../i18n/catalogue.js';
 import type { Language } from '../i18n/languages.js';
 import { readBodyUpTo } from '../infra/body.js';
 import { summarizeError, type LogIds } from '../infra/errors.js';
+import { fitEventText } from './event-text.js';
 import {
 	DOUBLE_PUPPET_MARK,
 	roomEventSchema,
@@ -15,6 +16,10 @@ import {
 import { makeRegistration } from './registration.js';
 
 const REQUEST_TIMEOUT_MS = 15_000;
+
+// An edit's event holds its new text whole, and once more for a client that shows no edits, cut here
+// so that both fit in an event.
+const MAX_EDIT_FALLBACK_BYTES = 2_000;
 
 export interface HomeserverFailure {
 	// A transient failure may pass on a later try; a permanent one never will.
@@ -915,7 +920,7 @@ export function makeHomeserverGateway(config: Config): HomeserverGateway {
 		sendTextEdit: (poster, roomId, eventId, text, matrixTransactionId) =>
 			sendAs(poster, send(roomId, matrixTransactionId), {
 				msgtype: 'm.text',
-				body: `* ${text}`,
+				body: `* ${fitEventText(text, MAX_EDIT_FALLBACK_BYTES).text}`,
 				'm.new_content': { msgtype: 'm.text', body: text },
 				'm.relates_to': { rel_type: 'm.replace', event_id: eventId }
 			}),

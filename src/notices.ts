@@ -261,6 +261,7 @@ const noticeSchema = z.discriminatedUnion('kind', [
 	// After what crossed of a Teams message, or alone when nothing did.
 	z.object({ kind: z.literal('imagesNotShown'), count: z.number().int().positive() }),
 	z.object({ kind: z.literal('attachmentsNotShown') }),
+	z.object({ kind: z.literal('textCut') }),
 	z.object({ kind: z.literal('reactionNotSent') }),
 	z.object({ kind: z.literal('reactionNotTakenBack') }),
 	// In reply to a message the bridge sent to Teams, which an internal user edited or deleted in
@@ -567,6 +568,8 @@ export function renderNotice(
 			return messages.filesNotShown(notice.names, FORMATS[language]);
 		case 'attachmentsNotShown':
 			return messages.attachmentsNotShown;
+		case 'textCut':
+			return messages.textCut;
 		case 'reactionNotSent':
 			return messages.reactionNotSent;
 		case 'reactionNotTakenBack':
