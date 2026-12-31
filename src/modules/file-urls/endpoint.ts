@@ -12,7 +12,7 @@ import type { DatabaseHandle } from '../../infra/db.js';
 import { reportError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { Metrics } from '../../infra/metrics.js';
-import { readLanguage, sendPage } from '../../infra/pages.js';
+import { FILE_CONTENT_SECURITY_POLICY, readLanguage, sendPage } from '../../infra/pages.js';
 import { describeFileUnavailable, describeNoFile } from './pages.js';
 import { fileUrls } from './schema.js';
 
@@ -43,14 +43,12 @@ const SHOWN_TYPES = new Set([
 ]);
 
 // What every answer under /files holds, a file or a page: the browser guesses no other type and
-// runs nothing the answer holds, while a PDF and an image still show (Chrome, 2026-12-12:
-// docs/research/2026-12-12-file-url-headers.md); no cache keeps it, and no referrer carries the
-// URL's secret on. A page goes with the policy of every page instead of this one (sendPage), since it
-// holds its own stylesheet and shows no file.
+// runs nothing the answer holds, while a PDF and an image still show; no cache keeps it, and no
+// referrer carries the URL's secret on. A page goes with the policy of every page instead of this
+// one (sendPage), since it holds its own stylesheet and shows no file.
 const SAFETY_HEADERS = {
 	'x-content-type-options': 'nosniff',
-	'content-security-policy':
-		"sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'",
+	'content-security-policy': FILE_CONTENT_SECURITY_POLICY,
 	'cache-control': 'no-store',
 	'referrer-policy': 'no-referrer'
 };

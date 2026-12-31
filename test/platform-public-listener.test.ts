@@ -208,7 +208,7 @@ describe("the platform's public listener", () => {
 		}
 	});
 
-	it('shows its own pages and those of a bridge that it forwards with one stylesheet, at the width of the screen, under a policy that lets a browser use nothing else', async () => {
+	it('shows its own pages and those of a bridge that it forwards with one stylesheet, at the width of the screen, under a policy that lets a browser use nothing else, the bridge’s in a sandbox of its own', async () => {
 		const bridgeUrl = `${platform.publicUrl}/bridges/${north.bridge.id}`;
 		const own = await visit(`${platform.publicUrl}/signin/callback?state=anything&code=anything`);
 		const stopped = await visit(
@@ -217,10 +217,16 @@ describe("the platform's public listener", () => {
 		const signIn = await visit(`${bridgeUrl}/signin/no-such-token`);
 		const file = await visit(`${bridgeUrl}/files/no-such-secret`);
 
-		for (const { html, headers } of [own, stopped, signIn, file]) {
+		for (const { html } of [own, stopped, signIn, file]) {
 			expect(html).toContain(VIEWPORT_ELEMENT);
 			expect(readStylesheet(html)).toBe(readStylesheet(own.html));
+		}
+		for (const { html, headers } of [own, stopped]) {
 			expect(headers.get('content-security-policy')).toBe(makePagePolicy(html));
+		}
+		for (const { html, headers } of [signIn, file]) {
+			expect(headers.get('content-security-policy')).toBe(`sandbox; ${makePagePolicy(html)}`);
+			expect(headers.getSetCookie()).toEqual([]);
 		}
 	});
 
