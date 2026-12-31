@@ -179,7 +179,7 @@ export interface SimulatedReaction {
 
 export interface ChatWithLastMessage {
 	readonly chat: SimulatedChat;
-	readonly lastMessage: SimulatedMessage;
+	readonly lastMessage: SimulatedMessage | null;
 }
 
 export interface PostedMessage {
@@ -982,21 +982,19 @@ export class SimulatedChats {
 
 	// GET /me/chats with each chat's last message, newest first, as Graph sorts them on
 	// lastMessagePreview/createdDateTime (List chats, updated 2026-04-13, read 2026-12-05). A
-	// simulated chat holds at least the system event of its creation.
+	// simulated chat holds at least the system event of its creation, until its messages are erased:
+	// where Graph lists it then is not documented.
 	async listChats(accessToken: string): Promise<GraphAnswer<readonly ChatWithLastMessage[]>> {
 		await this.#microsoft.waitToAnswer();
 		this.#recordRead(accessToken, 'listChatsSince', null, null);
 		const caller = this.#microsoft.findTeamsCaller(accessToken);
 		if (!('user' in caller)) return caller;
 		const { user } = caller;
-		const listed = [...this.#chats.values()].flatMap((chat) => {
-			const lastMessage = this.#messages.get(chat.id)?.at(-1);
-			return chat.memberIds.includes(user.id) && lastMessage !== undefined
-				? [{ chat, lastMessage }]
-				: [];
-		});
+		const listed = [...this.#chats.values()]
+			.filter((chat) => chat.memberIds.includes(user.id))
+			.map((chat) => ({ chat, lastMessage: this.#messages.get(chat.id)?.at(-1) ?? null }));
 		const lastAt = ({ lastMessage }: ChatWithLastMessage): number =>
-			lastMessage.createdAt.getTime();
+			lastMessage?.createdAt.getTime() ?? 0;
 		return { status: 200, value: listed.sort((a, b) => lastAt(b) - lastAt(a)) };
 	}
 

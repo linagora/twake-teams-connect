@@ -889,9 +889,10 @@ export function describeTeamsAdapterContract(
 			await expect.poll(() => findChat(recent), LIST_POLL).not.toBeNull();
 			const listed = await fetchChats(recent);
 			const lastMessageAt = listed.find(({ chatId }) => chatId === chat.chatId)?.lastMessageAt;
-			if (lastMessageAt === undefined) throw new Error('The chat left the list');
+			if (!lastMessageAt) throw new Error('The chat left the list');
 
-			const times = listed.map((activity) => activity.lastMessageAt.getTime());
+			// A chat without a last message comes too, at no date.
+			const times = listed.flatMap((activity) => activity.lastMessageAt?.getTime() ?? []);
 			expect(times.every((time) => time > recent.getTime())).toBe(true);
 			expect(times).toEqual([...times].sort((a, b) => b - a));
 			expect(await findChat(new Date(lastMessageAt.getTime() - 1))).toEqual({

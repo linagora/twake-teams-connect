@@ -1658,6 +1658,17 @@ export async function ageChatIds(url: string, chatId: string, days: number): Pro
 	});
 }
 
+// Has the next read of what changed in the chat start so many seconds from now, as if an earlier one had
+// gone as far.
+export async function skipRoomChanges(url: string, chatId: string, seconds: number): Promise<void> {
+	await withConnection(url, async (sql) => {
+		await sql`
+			update portal_rooms set changes_read_until = now() + make_interval(secs => ${seconds})
+			where teams_chat_id = ${chatId}
+		`;
+	});
+}
+
 // Makes the notifications that the inbox holds older by the days.
 export async function ageNotifications(url: string, days: number): Promise<void> {
 	await withConnection(url, async (sql) => {

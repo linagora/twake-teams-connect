@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { hideIssuedTokens, linkAccount } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
+import { waitForLogLine } from './harness/log-lines.js';
 import { fetchMetric } from './harness/metrics.js';
 import {
 	addTeamsUser,
@@ -11,7 +12,7 @@ import {
 	waitForContents,
 	waitForRedacted
 } from './harness/portal-rooms.js';
-import { ageSubscriptionRenewal } from './harness/postgres.js';
+import { ageChatIds, ageSubscriptionRenewal, skipRoomChanges } from './harness/postgres.js';
 import { useStack, type Stack } from './harness/stack.js';
 import { linkPartnerGuest, waitForSubscription } from './harness/subscriptions.js';
 import { waitUntil } from './harness/wait.js';
@@ -216,6 +217,86 @@ describe('an edit and a deletion whose change notification Graph never sent', ()
 	});
 });
 
+// A retention rule erases a chat's oldest messages first, and no Microsoft page says whether Graph tells
+// of it (#574).
+describe('the oldest message of a portal room, once it has been there a day', () => {
+	const stack = useStack({
+		internalUsers: ['lena', 'marius', 'noe'],
+		env: { RECONCILIATION_SECONDS: String(RECONCILIATION_SECONDS) }
+	});
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it('is named in the log when Teams empties the chat without a word, and stays in the room', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'lena', 'Olga');
+		const { simulator } = stack();
+		const erased = await simulator.postMessage(chat.id, teamsUser.id, '<p>Effacé</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		// The system event of the chat's creation goes too: Teams then lists the chat without a last message.
+		const messages = await simulator.listMessages(chat.id);
+		await simulator.dropNextNotifications(messages.length);
+		for (const { id } of messages) await simulator.eraseMessage(chat.id, id);
+		await ageChatIds(stack().databaseUrl, chat.id, 2);
+		const named = await waitForLogLine(stack(), erased.messageId, NOT_SERVED);
+		await waitForChatReads(stack(), chat.id, 1);
+
+		expect(named).toMatchObject({ roomId: room.roomId, answer: 'NOT_FOUND' });
+		expect(await guest.user.matrix.fetchRedactions(room.roomId)).toEqual([]);
+		expect(await sumRoomReads(stack(), erased.messageId, 'oldestGone')).toBeGreaterThan(0);
+	});
+
+	it('is named in the log when Teams serves it as deleted, though it listed no deletion', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'marius', 'Petra');
+		const { simulator } = stack();
+		const deleted = await simulator.postMessage(chat.id, teamsUser.id, '<p>Supprimé</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		// The catch-up reads the chats whose last message came after its cursor: this one's did not.
+		await waitForCatchUps(stack(), 2);
+
+		await simulator.dropNextNotifications(1);
+		await skipRoomChanges(stack().databaseUrl, chat.id, 2 * RECONCILIATION_SECONDS);
+		await simulator.deleteMessage(chat.id, deleted.messageId);
+		await ageChatIds(stack().databaseUrl, chat.id, 2);
+		const named = await waitForLogLine(stack(), deleted.messageId, NOT_SERVED);
+
+		expect(named).toMatchObject({ roomId: room.roomId, answer: 'deleted' });
+		expect(await guest.user.matrix.fetchRedactions(room.roomId)).toEqual([]);
+	});
+
+	it('is read again at each reading while Teams serves it, in a busy chat too, and no message that came later', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'noe', 'Quentin');
+		const { simulator } = stack();
+		const oldest = await simulator.postMessage(chat.id, teamsUser.id, '<p>Premier</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		const later = await simulator.postMessage(chat.id, teamsUser.id, '<p>Second</p>');
+		await waitForContents(guest, room, 2);
+		// A message to come makes each reconciliation find a newer one: its catch-up then reads what changed
+		// in the chat, which leaves the room's own reading nothing but the oldest message.
+		await simulator.dropNextNotifications(1);
+		const toCome = new Date(Date.now() + DAY_MS);
+		await simulator.postMessageAt(chat.id, teamsUser.id, '<p>À venir</p>', toCome);
+		await waitForChatReads(stack(), chat.id, 3);
+		const readsOnFirstDay = await countMessageReads(stack(), oldest.messageId);
+
+		await ageChatIds(stack().databaseUrl, chat.id, 2);
+		await waitUntil(
+			async () => (await countMessageReads(stack(), oldest.messageId)) >= readsOnFirstDay + 2,
+			'two more reads of the oldest message'
+		);
+
+		// The read that its notification asked for.
+		expect(readsOnFirstDay).toBe(1);
+		expect(await countMessageReads(stack(), later.messageId)).toBe(1);
+		expect(await sumRoomReads(stack(), oldest.messageId, 'oldestRead')).toBeGreaterThan(0);
+		expect(await sumRoomReads(stack(), oldest.messageId, 'oldestGone')).toBe(0);
+	});
+});
+
 describe('messages Graph could not notify while the bridge had no subscription, or was stopped', () => {
 	const stack = useStack({ internalUsers: ['cleo', 'dina', 'emma'] });
 	afterEach(async () => {
@@ -289,6 +370,26 @@ describe('messages Graph could not notify while the bridge had no subscription, 
 const DAY_MS = 24 * 60 * 60_000;
 // The catch-up worker's poll.
 const POLL_MS = 1_000;
+
+// What the log says of the oldest message of a portal room that Teams serves no more, or as deleted.
+const NOT_SERVED = 'oldest message of a portal room not served';
+
+// The field summed over the readings of portal rooms by the link that a line of the message names.
+async function sumRoomReads(running: Stack, messageId: string, field: string): Promise<number> {
+	const lines = parseLogLines(running.bridge.process);
+	const { linkId } = lines.find((line) => line['messageId'] === messageId) ?? {};
+	const reads = lines.filter(
+		(line) => line['msg'] === 'portal rooms read' && line['linkId'] === linkId
+	);
+	return sumField(reads, field);
+}
+
+// How many times the bridge read the message by its id.
+async function countMessageReads(running: Stack, messageId: string): Promise<number> {
+	const reads = await running.simulator.listReads();
+	return reads.filter((read) => read.operation === 'readMessage' && read.messageId === messageId)
+		.length;
+}
 
 // Waits for as many more reconciliations, of any link.
 async function waitForCatchUps(running: Stack, count: number): Promise<void> {

@@ -16,6 +16,7 @@ import {
 	makeUnverifiedIdentity,
 	type AdapterResult,
 	type Capability,
+	type ChatActivity,
 	type ChatMember,
 	type LinkAccess,
 	type LinkedAccount,
@@ -241,12 +242,6 @@ const memberSchema = z.object({
 // treated as opaque strings" (List members of a chat, updated 2026-06-19, read 2026-12-24).
 const membershipSchema = memberSchema.extend({ id: z.string().min(1) });
 
-// A chat as List chats gives it, with the time of its last message, null for a chat without one.
-interface ListedChat {
-	readonly chatId: string;
-	readonly lastMessageAt: Date | null;
-}
-
 // List chats expands the preview of a chat's last message and sorts on it. Its page says nothing
 // of a chat without a message (List chats, updated 2026-04-13, read 2026-12-05).
 const listedChatSchema = z
@@ -254,7 +249,7 @@ const listedChatSchema = z
 		id: z.string().min(1),
 		lastMessagePreview: z.object({ createdDateTime: dateTimeSchema }).nullish()
 	})
-	.transform(({ id, lastMessagePreview }): ListedChat => ({
+	.transform(({ id, lastMessagePreview }): ChatActivity => ({
 		chatId: id,
 		lastMessageAt: lastMessagePreview?.createdDateTime ?? null
 	}));
@@ -800,8 +795,8 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			if (!chats.ok) return toAdapterFailure(chats.failure);
 			// A chat of any type is kept, a meeting's included: the catch-up then finds it unsupported
 			// when it lists its members, as a notification from it does.
-			const active = chats.value.flatMap(({ chatId, lastMessageAt }) =>
-				lastMessageAt !== null && lastMessageAt > since ? [{ chatId, lastMessageAt }] : []
+			const active = chats.value.filter(
+				({ lastMessageAt }) => lastMessageAt === null || lastMessageAt > since
 			);
 			return { ok: true, value: active };
 		},
