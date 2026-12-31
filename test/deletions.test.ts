@@ -186,7 +186,13 @@ describe('a message whose deletion Teams notifies and that it no longer serves',
 		const redactions = await guest.user.matrix.fetchRedactions(room.roomId);
 
 		expect(handled).toMatchObject([
-			{ outcome: 'deleted', eventsRedacted: 2, reactionsHidden: 1, roomId: room.roomId },
+			{
+				changeType: 'deleted',
+				outcome: 'deleted',
+				eventsRedacted: 2,
+				reactionsHidden: 1,
+				roomId: room.roomId
+			},
 			{ outcome: 'deleted', eventsRedacted: 1, reactionsHidden: 0, roomId: room.roomId }
 		]);
 		expect(redactions.map(({ redacts }) => redacts)).toEqual([

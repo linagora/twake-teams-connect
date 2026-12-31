@@ -111,7 +111,8 @@ describe('the items of one request that Graph posts', () => {
 		const stored = listLines(stack(), 'inbox item stored').filter(
 			(line) => line['requestId'] === requestId
 		);
-		expect(stored.length).toBe(1);
+		expect(stored).toMatchObject([{ messageId: '1', changeType: 'created' }]);
+		expect(stored).toHaveLength(1);
 	});
 
 	it('are dropped with the count of each reason, and the ids of ten subscriptions at most', async () => {
