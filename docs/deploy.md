@@ -11,18 +11,18 @@ Main signs both. Before a deployment takes a build, or a platform copies it to i
 ```bash
 image=ghcr.io/linagora/twake-teams-connect
 for tag in sha-<X> 0.1.0-sha-<X>; do
-  gh attestation verify "oci://$image:$tag" --repo linagora/twake-teams-connect \
+  gh attestation verify "oci://${image}:$tag" --repo linagora/twake-teams-connect \
     --signer-workflow linagora/twake-teams-connect/.github/workflows/image.yml \
     --source-ref refs/heads/main
 done
-docker buildx imagetools inspect "$image:sha-<X>" --format '{{.Manifest.Digest}}'
+docker buildx imagetools inspect "${image}:sha-<X>" --format '{{.Manifest.Digest}}'
 ```
 
 The check fails when nothing signs a tag's digest: do not deploy that build. The last line gives the image's digest, `image.digest` in the release's values: the cluster then runs the image you checked, whatever its tag names since. A copy keeps the digest, and with it the signature, when it copies the image as it is:
 
 ```bash
 docker buildx imagetools create --prefer-index=false \
-  --tag <your registry>/twake-teams-connect:sha-<X> "$image@<the digest>"
+  --tag <your registry>/twake-teams-connect:sha-<X> "${image}@<the digest>"
 ```
 
 A build older than the signature (2026-12-31, `docs/decisions.md`) has none, and its chart neither: a deployment that goes back to one cannot check it.
@@ -30,7 +30,7 @@ A build older than the signature (2026-12-31, `docs/decisions.md`) has none, and
 The list of what the image holds, signed too, comes as CycloneDX JSON:
 
 ```bash
-gh attestation verify "oci://$image:sha-<X>" --repo linagora/twake-teams-connect \
+gh attestation verify "oci://${image}:sha-<X>" --repo linagora/twake-teams-connect \
   --signer-workflow linagora/twake-teams-connect/.github/workflows/image.yml \
   --source-ref refs/heads/main --predicate-type https://cyclonedx.org/bom \
   --format json --jq '.[0].verificationResult.statement.predicate'
