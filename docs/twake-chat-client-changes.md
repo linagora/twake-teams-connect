@@ -15,7 +15,7 @@ A request to the Twake Chat team, for the maintainer to send ([#199](https://git
 - RUN marks what the prototype's runs showed: in Teams on the web, in Chrome, on 2026-12-15 ([run note](research/2026-12-15-teams-tab-prototype-run.md)), and in Teams for Mac on 2026-12-16 ([run note](research/2026-12-16-teams-for-mac-run.md)); and what the dev platform's Teams app showed in Teams for Android on 2026-12-18 ([run note](research/2026-12-18-teams-mobile-and-mac-run.md)); and what the run of #200 showed on the dev platform on 2026-12-19, with the agent's changes on that copy, commits `a72dc14` to `d477a1f` over the prototype's ([run note](research/2026-12-19-teams-tab-dev-run.md)). INFERENCE marks what they suggest without showing it.
 - Microsoft's pages cited by their slugs, each with the page's date, were read on 2026-12-15 and are quoted in the [facts of 2026-12-15](research/2026-12-15-teams-tab-facts.md). The pages read on other days carry their own dates.
 
-- Since 2026-12-27, draft pull requests of the maintainer's on twake-space-chat hold the changes, over its main at `058d7be7`: [#1832](https://github.com/linagora/twake-space-chat/pull/1832) those of section 2, and two more those of section 6. The first run of #1832 in Teams has a [run note](research/2026-12-27-teams-tab-client-run.md), and so has the run of the three with the notification service, [on one machine](research/2026-12-27-teams-tab-one-address-run.md), then [in Teams](research/2026-12-28-teams-tab-one-address-dev-run.md), on the web, for Mac and for Android.
+- The changes are in twake-space-chat's main since 2026-12-31, when the Twake Chat team merged the maintainer's three pull requests: [#1832](https://github.com/linagora/twake-space-chat/pull/1832) holds those of section 2, and two more those of section 6. No version of Twake Chat held them on that day: the last one, v0.37.1, is of 2026-12-24. The first run of #1832 in Teams has a [run note](research/2026-12-27-teams-tab-client-run.md), and so has the run of the three with the notification service, [on one machine](research/2026-12-27-teams-tab-one-address-run.md), then [in Teams](research/2026-12-28-teams-tab-one-address-dev-run.md), on the web, for Mac and for Android.
 
 ## 2. The changes
 
@@ -144,7 +144,7 @@ Spec #188 would have the homeserver set `push.include_content` off where Twake C
 ## 4. Seen in the runs, not asked
 
 - At its first start in Teams for Mac, the client took about 1 min 40 s from the tab's page to its modules.
-- Once, after a click on an activity notification in Teams for Mac, the client's start stalled, and the client showed its error after the 60 seconds its session worker may take, 65 in a frame (`src/app/deadWorker.ts`, line 12, and `src/app/session.tsx` at `a6df548`); quitting and launching Teams again mended it. The run shows no cause. INFERENCE: a Teams process worn by the tab's reloads, or a TeamsJS call without a time limit, such as the prototype's `app.getContext()`. RUN, in Teams for Windows on 2026-12-29, on an overloaded computer ([run](research/2026-12-29-teams-tab-second-tenant-run.md), section 12): the same error, which a click on a notification does not mend, and Teams' own reload of the tab does. The draft [#1834](https://github.com/linagora/twake-space-chat/pull/1834) adds a button that reloads the tab there.
+- Once, after a click on an activity notification in Teams for Mac, the client's start stalled, and the client showed its error after the 60 seconds its session worker may take, 65 in a frame (`src/app/deadWorker.ts`, line 12, and `src/app/session.tsx` at `a6df548`); quitting and launching Teams again mended it. The run shows no cause. INFERENCE: a Teams process worn by the tab's reloads, or a TeamsJS call without a time limit, such as the prototype's `app.getContext()`. RUN, in Teams for Windows on 2026-12-29, on an overloaded computer ([run](research/2026-12-29-teams-tab-second-tenant-run.md), section 12): the same error, which a click on a notification does not mend, and Teams' own reload of the tab does. [#1834](https://github.com/linagora/twake-space-chat/pull/1834) adds a button that reloads the tab there.
 - The tab's session is a new device of the Teams colleague's account, and the client's banner said the account had neither a recovery key nor a key backup. Encrypted history needs the key backup the client offers (spec #188, "Further Notes").
 
 ## 5. What the run in the test tenant waits for
@@ -157,7 +157,7 @@ The Teams Store's app opens one Twake Chat client at one address of LINAGORA's f
 
 How to read this section:
 
-- Three draft pull requests of the maintainer's hold the changes, for the Twake Chat team to review, change or replace once the maintainer asks for it: [#1832](https://github.com/linagora/twake-space-chat/pull/1832) for changes 1 to 7, then [#1833](https://github.com/linagora/twake-space-chat/pull/1833) for changes 8 to 10, then [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for change 11, each on top of the one before. "Draft" names the one that does it.
+- Three pull requests of the maintainer's hold the changes, which the Twake Chat team reviewed, then merged on 2026-12-31: [#1832](https://github.com/linagora/twake-space-chat/pull/1832) for changes 1 to 7, then [#1833](https://github.com/linagora/twake-space-chat/pull/1833) for changes 8 to 10, then [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for change 11. "Merged" names the one that does it.
 - "Today" is the client at `058d7be7`, main of twake-space-chat on 2026-12-26, read in its code; the paths and lines are that commit's.
 - The rules are those of Microsoft's [Teams Store validation guidelines](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/appsource/prepare/teams-store-validation-guidelines), updated 2026-10-23, read 2026-12-26. A rule marked "Must fix" blocks a submission: "Your app submission passes Teams Store validation only after you've fixed the issues." One marked "Good-to-fix" does not.
 
@@ -182,7 +182,7 @@ How to read this section:
 - What each organization's homeserver needs: the callback page of that one address in its `sso.client_whitelist` (change 3).
 - Today: the client reads one homeserver at its start, from `HOMESERVER_URL`, then `config.json`, then a default (`src/app/config.ts`, lines 134 to 138), and an added account alone may use another (D373).
 - The content security policy: the container names the homeserver among the origins of images and media (`docker/40-twake-env.sh`, lines 84, 91 and 103), and cannot know it here. `connect-src` already allows any `https:` origin (line 48, D385).
-- Draft: [#1833](https://github.com/linagora/twake-space-chat/pull/1833). It keeps the last answer, for a start while the service does not answer, and allows the images and media of every `https:` origin in this deployment alone.
+- Merged: [#1833](https://github.com/linagora/twake-space-chat/pull/1833). It keeps the last answer, for a start while the service does not answer, and allows the images and media of every `https:` origin in this deployment alone.
 
 ### Change 9: Keep one session for each Teams account
 
@@ -190,7 +190,7 @@ How to read this section:
 - Why: with one address, Teams opens every organization's tab on the same origin, so in the same storage of the browser. Without this, a person who uses two organizations' Teams, or two people who share a browser, would find in one tab the chats of the other. The two claims only name a drawer of the storage: they prove nothing there, and the homeserver alone decides what a session reads.
 - Today: the client keeps one list of accounts for its origin (`src/adapters/matrix/persistentSession.ts`).
 - RUN, on a local stack on 2026-12-27: Chrome also keeps the tab's storage apart for each site that shows it, so that a person signs in once at `teams.microsoft.com` and once more at `teams.cloud.microsoft` ([run note](research/2026-12-27-teams-tab-client-run.md)).
-- Draft: [#1833](https://github.com/linagora/twake-space-chat/pull/1833).
+- Merged: [#1833](https://github.com/linagora/twake-space-chat/pull/1833).
 
 ### Change 10: Say when the organization is not connected, and when the lookup fails
 
@@ -200,7 +200,7 @@ How to read this section:
   - The service does not answer: the tab opens on the homeserver of its last start, or says that it could not start, and offers to try again.
 - Why: "Apps that depend on external accounts or services must provide a way forward for new users to sign up or contact the app publisher to learn more about the services and get access to the services." (Must fix). The rule wants it in the app's manifest, in the listing's long description and in the first screen of the app.
 - Today: the sign-in screen offers one button, and neither a sign-up nor a contact link (`src/ui/LoginScreen.tsx`). The client already reads a `support_url` in its `config.json`.
-- Draft: [#1833](https://github.com/linagora/twake-space-chat/pull/1833) for the three screens; [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for the same link under the sign-in button.
+- Merged: [#1833](https://github.com/linagora/twake-space-chat/pull/1833) for the three screens; [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for the same link under the sign-in button.
 
 ### Change 11: Meet the Store's rules on a tab
 
@@ -248,7 +248,7 @@ Each point gives the rule, what the client does today, and the smallest change t
     - Change: in the tab, the messages stop at the header and at the message field, the page takes the height that the keyboard leaves, and a notice with several buttons sets them under its words.
     - RUN, with the draft, in Apple's simulator on 2026-12-28 (iOS 27.2): the header and the last message of the chat stay in sight over the keyboard, and the two answers of the notice stand on one row. Not run on an iPhone.
 
-Draft: [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for points 1 to 8 and 11. Nobody has written point 9.
+Merged: [#1834](https://github.com/linagora/twake-space-chat/pull/1834) for points 1 to 8 and 11. Nobody has written point 9.
 
 The client already meets these rules, and they need care when a screen changes: no large logo on the sign-in screen, a sign-out that leaves the person signed in to Teams, a way back from each screen, no horizontal scroll of the whole page, neither a price nor the word "free" on a phone (all Must fix). Whether Microsoft's testers take a video meeting or a Twake Drive file for a core scenario, which "must occur within Teams capabilities", is for the submission to tell.
 
