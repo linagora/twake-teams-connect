@@ -59,7 +59,7 @@ The delivery:
 
 For the production's deployment ([#249](https://github.com/linagora/twake-teams-connect/issues/249)):
 
-- The Ingress bounds the rate of the requests, which the services do not, and ends the connections that are too slow.
+- The Ingress bounds the rate of the requests, which the services do not, and ends the connections that are too slow ([deploy.md](../deploy.md), step 7 of the platform).
 - The Ingress's access logs hold the addresses it serves, some of which open without a sign-in while they last ([deploy.md](../deploy.md), step 7 of the platform).
 
 For a run against Microsoft: what a refresh answers for an account taken out of the app's assignments, what the host of a download answers for a file it no longer gives, who a file's drive item names as its maker, and whether Graph gives the deleted messages in its lists.
