@@ -40,6 +40,8 @@ Il vous faut :
 | Exiger l’attribution ([étape 2](#2-limiter-lapplication-aux-comptes-concernés)) | Administrateur d’applications cloud ou Administrateur d’application, ou le propriétaire de l’application d’entreprise. Voir [Configurer les propriétés d’une application d’entreprise](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/add-application-portal-configure). |
 | Attribuer les comptes (étape 2) | Administrateur d’applications cloud, Administrateur d’application, Administrateur d’utilisateurs (User Administrator), ou le propriétaire de l’application d’entreprise. Voir [Gérer l’attribution d’utilisateurs et de groupes à une application](https://learn.microsoft.com/fr-fr/entra/identity/enterprise-apps/assign-user-or-group-access-portal). |
 
+Si votre tenant efface les messages Microsoft Teams après un délai, lisez d’abord [ce qu’ils deviennent dans Twake Chat](README.md#si-un-tenant-efface-ses-messages-après-un-délai).
+
 ## 1. Connecter le tenant avec l’URL de connexion
 
 1. Ouvrez l’URL de connexion. La page nomme l’organisation, dit que votre tenant se connecte comme son tenant d’accueil, liste, par adresse e-mail, les personnes que l’organisation a choisies pour votre tenant, si elle en a choisi, liste les permissions ci-dessus et dit ce qui se passe ensuite. Là où la plateforme prépare les tenants, elle propose aussi une case pour chacune des trois permissions facultatives, non cochée, comme l’explique l’[étape 3](#3-permissions-facultatives-si-lorganisation-les-veut). Elle est dans la langue de votre navigateur.

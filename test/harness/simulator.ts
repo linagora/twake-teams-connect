@@ -590,6 +590,15 @@ export class SimulatorControl {
 		return postedMessage.parse(await response.json());
 	}
 
+	// A retention rule erases the message: the simulator serves and lists it no more, and notifies it,
+	// deleted, a hypothesis (#574).
+	async eraseMessage(chatId: string, messageId: string): Promise<PostedMessage> {
+		const path = `/_control/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`;
+		const response = await fetch(`${this.#url}${path}`, { method: 'DELETE' });
+		if (!response.ok) throw new Error(`DELETE ${path} answered ${response.status}`);
+		return postedMessage.parse(await response.json());
+	}
+
 	// The writer edits the message's text: the simulator sets when it was edited and notifies it,
 	// updated, as the research note infers Graph does.
 	async editMessage(chatId: string, messageId: string, html: string): Promise<PostedMessage> {

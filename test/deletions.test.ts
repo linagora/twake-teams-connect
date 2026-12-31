@@ -9,9 +9,12 @@ import {
 	joinPortalRoom,
 	linkGuestWithSubscription,
 	startChat,
+	startGroup,
 	waitForContents,
 	waitForInvite,
+	waitForLeave,
 	waitForRedacted,
+	waitForTeamsCopy,
 	type JoinedRoom,
 	type TeamsUser
 } from './harness/portal-rooms.js';
@@ -148,6 +151,114 @@ describe('a message a Teams user deletes in Teams', () => {
 			again.map(({ eventId }) => eventId)
 		);
 		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+});
+
+// A retention rule of any organization of the chat may erase a message (#574).
+describe('a message whose deletion Teams notifies and that it no longer serves', () => {
+	const stack = useStack({ internalUsers: ['fay', 'gil', 'hal', 'ida', 'jon'] });
+	afterEach(async () => {
+		await hideIssuedTokens(stack());
+	});
+
+	it("disappears from a 1:1's portal room, with its reactions: the room's ghost redacts it, whoever wrote it", async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'fay', 'Rosa');
+		const posted = await stack().simulator.postMessage(
+			chat.id,
+			teamsUser.id,
+			`<p>${stack().logGuard.makeCanary()}</p>`,
+			[{ contentType: 'image/png', bytes: PNG }]
+		);
+		const room = await joinPortalRoom(guest);
+		const shown = await waitForContents(guest, room, 2);
+		await stack().simulator.addReaction(chat.id, posted.messageId, teamsUser.id, '👍');
+		const [reaction] = await waitForReactionCount(guest, room, 1);
+		const asked = await guest.user.matrix.sendText(room.roomId, stack().logGuard.makeCanary());
+		const sent = await waitForTeamsCopy(stack(), chat.id, guest, asked);
+
+		await stack().simulator.eraseMessage(chat.id, posted.messageId);
+		await waitForNoReaction(guest, room);
+		await stack().simulator.eraseMessage(chat.id, sent);
+		const handled = [
+			await waitForLogLine(stack(), posted.messageId, 'notification handled', 3),
+			await waitForLogLine(stack(), sent, 'notification handled', 2)
+		];
+		const redactions = await guest.user.matrix.fetchRedactions(room.roomId);
+
+		expect(handled).toMatchObject([
+			{ outcome: 'deleted', eventsRedacted: 2, reactionsHidden: 1, roomId: room.roomId },
+			{ outcome: 'deleted', eventsRedacted: 1, reactionsHidden: 0, roomId: room.roomId }
+		]);
+		expect(redactions.map(({ redacts }) => redacts)).toEqual([
+			...shown.map(({ eventId }) => eventId),
+			reaction?.eventId,
+			asked
+		]);
+		expect(new Set(redactions.map(({ sender }) => sender))).toEqual(new Set([room.ghostUserId]));
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it("disappears from a group's portal room, where the bridge bot redacts it, even once its writer left the chat", async () => {
+		const { guest, chat, roomId, grace, greeting } = await startGroup(stack(), 'gil');
+		const messages = await guest.user.matrix.fetchRoomMessages(roomId);
+		const ghostUserId = messages.find(({ eventId }) => eventId === greeting.eventId)?.sender ?? '';
+		await stack().simulator.changeMembers(chat.id, { removed: [grace.id] });
+		await waitForLeave(guest.user.matrix, roomId, ghostUserId);
+
+		await stack().simulator.eraseMessage(chat.id, greeting.messageId);
+		const handled = await waitForLogLine(stack(), greeting.messageId, 'notification handled', 2);
+		const redactions = await guest.user.matrix.fetchRedactions(roomId);
+
+		expect(handled).toMatchObject({ outcome: 'deleted', eventsRedacted: 1, roomId });
+		expect(redactions).toMatchObject([{ sender: stack().botUserId, redacts: greeting.eventId }]);
+		expect(stack().logGuard.findViolations(stack().bridge.process)).toEqual([]);
+	});
+
+	it('is redacted once when its writer deleted it before', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'hal', 'Tess');
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+		await stack().simulator.deleteMessage(chat.id, posted.messageId);
+		await waitForRedacted(guest, room, 1);
+
+		await stack().simulator.eraseMessage(chat.id, posted.messageId);
+		const handled = await waitForLogLine(stack(), posted.messageId, 'notification handled', 3);
+
+		expect(handled).toMatchObject({ outcome: 'duplicate' });
+		expect(await guest.user.matrix.fetchRedactions(room.roomId)).toHaveLength(1);
+	});
+
+	it('stays in the room while no notification says it deleted', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'jon', 'Una');
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		const room = await joinPortalRoom(guest);
+		await waitForContents(guest, room, 1);
+
+		await stack().simulator.holdNextNotifications(1);
+		await stack().simulator.editMessage(chat.id, posted.messageId, '<p>Bonsoir</p>');
+		await stack().simulator.dropNextNotifications(1);
+		await stack().simulator.eraseMessage(chat.id, posted.messageId);
+		await stack().simulator.releaseHeldNotifications();
+		const handled = await waitForLogLine(stack(), posted.messageId, 'notification handled', 2);
+
+		expect(handled).toMatchObject({ outcome: 'not_found' });
+		expect(await guest.user.matrix.fetchRedactions(room.roomId)).toEqual([]);
+	});
+
+	it('changes nothing when the bridge never carried it', async () => {
+		const { teamsUser, chat } = await startChat(stack(), 'ida', 'Vera');
+
+		await stack().simulator.holdNextNotifications(2);
+		const posted = await stack().simulator.postMessage(chat.id, teamsUser.id, '<p>Bonjour</p>');
+		await stack().simulator.eraseMessage(chat.id, posted.messageId);
+		await stack().simulator.releaseHeldNotifications();
+		const handled = [
+			await waitForLogLine(stack(), posted.messageId, 'notification handled', 1),
+			await waitForLogLine(stack(), posted.messageId, 'notification handled', 2)
+		];
+
+		expect(handled).toMatchObject([{ outcome: 'not_found' }, { outcome: 'not_found' }]);
 	});
 });
 

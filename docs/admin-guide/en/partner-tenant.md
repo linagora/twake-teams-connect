@@ -50,6 +50,8 @@ Check that your tenant lets guests in. Microsoft asks for these:
 - Email one-time passcode is on, which is Microsoft's default, so that a person without a Microsoft account redeems the invitation with a code sent to their address; otherwise Microsoft asks them to create an account. See [Email one-time passcode authentication for B2B guest users](https://learn.microsoft.com/en-us/entra/external-id/one-time-passcode).
 - If you changed your cross-tenant access settings, they do not block the guest accounts, and, if they allow only a designated set of applications to guests, they allow Twake Teams Connect, and My Sign-ins where guests register multifactor authentication in your tenant, an application that the admin center does not list and that Microsoft's page adds with Microsoft Graph. See [Cross-tenant access settings](https://learn.microsoft.com/en-us/entra/external-id/cross-tenant-access-settings-b2b-collaboration), updated 2026-12-08, read 2026-12-24.
 
+If your tenant deletes Microsoft Teams messages after a time, read first [what becomes of them in Twake Chat](README.md#if-a-tenant-deletes-its-messages-after-a-time).
+
 ## 1. Connect the tenant with the connection URL
 
 1. Open the connection URL. The page names the organization, says that your tenant connects as a partner tenant, lists the people whom the organization chose for your tenant, by email address, if it chose some, lists the permissions above and tells what happens next. Where the platform sets tenants up, it also offers a box for each of the three optional permissions, unticked, as [the optional permissions](#optional-permissions) say. It is in the language of your browser.

@@ -55,20 +55,42 @@ export function makeRedactorOfSender(
 	return isGhostOfLinkedWriter && isHeldByBot(room) ? { kind: 'bot' } : { kind: 'poster', poster };
 }
 
+// Who redacts each event of a message that Teams no longer serves, whose writer nothing names (#574):
+// whoever holds the room's power, which redacts any sender's event.
+export function makeRedactorOfRoom(
+	ghosts: GhostDirectory,
+	room: Pick<PortalRoom, 'chatType' | 'teamsUserId' | 'isHandedToBot'>
+): Redactor {
+	const holder = findRoomHolder(ghosts, room);
+	return holder === null ? { kind: 'bot' } : { kind: 'poster', poster: holder };
+}
+
+// Who holds a portal room's power: the bridge bot, for null, in a room it holds (`isHeldByBot`), and in
+// any other 1:1 the ghost that created it. The bot too in a 1:1 opened before #40, whose row names no
+// ghost: it reads there, and the homeserver refuses it a redaction.
+function findRoomHolder(
+	ghosts: GhostDirectory,
+	room: Pick<PortalRoom, 'chatType' | 'teamsUserId' | 'isHandedToBot'>
+): Poster | null {
+	if (isHeldByBot(room) || room.teamsUserId === null) return null;
+	return { kind: 'ghost', userId: ghosts.makeGhostUserId(room.teamsUserId) };
+}
+
 // Who reads the events of a portal room that concern a Teams user, null when Teams names none: the
 // bridge bot in a room it holds (`isHeldByBot`), and in any other 1:1 the ghost that is in the room,
 // where the bot may be outside it. That is the Teams user's own ghost when they have no link; when
-// they have one, the ghost that created the room, which reads what any poster sent there, or else
-// the internal user themselves, who joined the room before anything was posted in their name.
+// they have one, or when Teams names nobody, the ghost that created the room, which reads what any
+// poster sent there, or else the internal user themselves, who joined the room before anything was
+// posted in their name.
 export function makeEventReader(
 	ghosts: GhostDirectory,
 	room: Pick<PortalRoom, 'chatType' | 'teamsUserId' | 'isHandedToBot'>,
 	user: TeamsUser | null,
 	link: LinkRow | null
 ): Poster | null {
-	if (isHeldByBot(room) || user === null) return null;
-	if (link === null || room.teamsUserId === null) {
+	if (isHeldByBot(room)) return null;
+	if (user !== null && (link === null || room.teamsUserId === null)) {
 		return makePosterOfUser(ghosts, user.teamsUserId, link);
 	}
-	return { kind: 'ghost', userId: ghosts.makeGhostUserId(room.teamsUserId) };
+	return findRoomHolder(ghosts, room);
 }

@@ -40,6 +40,8 @@ You need:
 | Require assignment ([step 2](#2-limit-the-app-to-the-accounts-concerned)) | Cloud Application Administrator or Application Administrator, or the owner of the enterprise application. See [Configure enterprise application properties](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/add-application-portal-configure). |
 | Assign the accounts (step 2) | Cloud Application Administrator, Application Administrator, User Administrator, or the owner of the enterprise application. See [Manage users and groups assignment to an application](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal). |
 
+If your tenant deletes Microsoft Teams messages after a time, read first [what becomes of them in Twake Chat](README.md#if-a-tenant-deletes-its-messages-after-a-time).
+
 ## 1. Connect the tenant with the connection URL
 
 1. Open the connection URL. The page names the organization, says that your tenant connects as its home tenant, lists the people whom the organization chose for your tenant, by email address, if it chose some, lists the permissions above and tells what happens next. Where the platform sets tenants up, it also offers a box for each of the three optional permissions, unticked, as [step 3](#3-optional-permissions-if-the-organization-wants-them) says. It is in the language of your browser.

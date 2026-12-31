@@ -69,7 +69,12 @@ import {
 	type PortalRoomDeps,
 	type PortalRoomOpening
 } from './portal-room.js';
-import { makeEventReader, makePosterOfSender, makeRedactorOfSender } from './posters.js';
+import {
+	makeEventReader,
+	makePosterOfSender,
+	makeRedactorOfRoom,
+	makeRedactorOfSender
+} from './posters.js';
 import { makeReadBudget, type IsOutOfTime } from './read-budget.js';
 import {
 	NO_REACTION_CHANGES,
@@ -323,7 +328,8 @@ type RelayedDecision = Exclude<Decision, { readonly kind: 'skip' }>;
 // room, and the text of one its writer edited is replaced there.
 //
 // A deletion is read as Teams serves the message, whatever the notification's change type: Graph
-// notified a deletion and its undoing deleted, then updated (run R16, 2026-12-13).
+// notified a deletion and its undoing deleted, then updated (run R16, 2026-12-13). The change type
+// tells it alone for a message that Teams no longer serves, as one a retention rule erased (#574).
 export async function bridgeNotifiedMessage(
 	deps: TeamsToMatrixDeps,
 	notified: NotifiedMessage,
@@ -368,7 +374,13 @@ export async function bridgeNotifiedMessage(
 		if (read.isForbidden === true && portalRoom?.chatType === 'group') {
 			return makeHandled('refused', { ...ids, reason: 'read REFUSED' });
 		}
-		return handleTeamsFailure(call, 'read', ids);
+		const erased =
+			read.failure === 'NOT_FOUND' && notified.changeType === 'deleted'
+				? await fetchMappedEvents(deps.database, notified.chatId, notified.messageId)
+				: null;
+		if (erased === null) return handleTeamsFailure(call, 'read', ids);
+		const message = { chatId: notified.chatId, id: notified.messageId, sender: null };
+		return redactDeletedMessage(deps, message, erased, sentReactions, ids);
 	}
 	const message = read.value;
 	if (message.isSystemEvent) {
@@ -1203,6 +1215,10 @@ async function followSentMessage(
 	return relayMappedReactions(deps, message, sentReactions, ids);
 }
 
+// A message deleted in Teams: as Teams serves it, or, once it no longer does, as its notification
+// names it, which tells no sender.
+type DeletedMessage = Pick<TeamsMessage, 'chatId' | 'id' | 'sender'>;
+
 // A message its writer deleted in Teams disappears from the portal room, whichever way the bridge
 // carried it: each event posted of it, its text, images and files, is redacted by its sender, the
 // writer's ghost, or the writer themselves when they are a linked internal user, in their name
@@ -1210,15 +1226,16 @@ async function followSentMessage(
 // message posted before its writer linked is still its ghost's to redact, and, in a group, the
 // bridge bot's, where that ghost left the room once the writer linked (posters.ts). An event whose
 // sender the bridge has no right to act as, as an internal user's after their link ended, stays,
-// and is logged. The bridge bot's notices about the message stay. Each event is read first, as the
-// bridge bot in a group and in a 1:1 as the room's ghost, or the internal user for a room that
-// names none (posters.ts), as for a reaction, to find who posted it and whether a redaction emptied
-// it already, so that the deletion handled again redacts nothing twice. A failure that may pass
-// later holds the notification back, whose redactions go again with the same transaction ids; an
+// and is logged. A message whose sender nothing names goes whole, whoever posted its events, by
+// whoever holds the room's power. The bridge bot's notices about the message stay. Each event is read
+// first, as the bridge bot in a group and in a 1:1 as the room's ghost, or the internal user for a
+// room that names none (posters.ts), as for a reaction, to find who posted it and whether a redaction
+// emptied it already, so that the deletion handled again redacts nothing twice. A failure that may
+// pass later holds the notification back, whose redactions go again with the same transaction ids; an
 // event the homeserver refuses for good stays, and the others go.
 async function redactDeletedMessage(
 	deps: TeamsToMatrixDeps,
-	message: TeamsMessage,
+	message: DeletedMessage,
 	mappedEvents: MappedEvents,
 	sentReactions: SentReactions,
 	ids: LogIds
@@ -1262,7 +1279,10 @@ async function redactDeletedMessage(
 		}
 		const { sender } = read.value;
 		if (sender === deps.gateway.botUserId || isRedactedMessage(read.value)) continue;
-		const redactor = makeRedactorOfSender(deps.ghosts, room, sender, author, deps.gateway);
+		const redactor =
+			message.sender === null
+				? makeRedactorOfRoom(deps.ghosts, room)
+				: makeRedactorOfSender(deps.ghosts, room, sender, author, deps.gateway);
 		if (redactor.kind === 'nobody') {
 			deps.logger.info({ ...eventIds, reason: 'author not linked' }, 'event not redacted');
 			continue;
@@ -1285,7 +1305,7 @@ async function redactDeletedMessage(
 	// internal user set from Twake Chat included. A deleted message lists no more later: none is left
 	// aside for a late listing.
 	const takenBack = await relayReactions(deps, {
-		message: { ...message, reactions: [] },
+		message: { chatId: message.chatId, id: message.id, reactions: [] },
 		room,
 		eventId: firstEventId,
 		ids: roomIds,
