@@ -38,15 +38,35 @@ const LOST_CLIENT_SETTINGS = {
 	tcp_user_timeout: 90_000
 } as const;
 
-export function connectDatabase(url: string): DatabaseHandle {
-	// An advisory lock holds a connection of its own, out of the pool, while it lasts: up to
-	// sixteen at once (architecture.md, Sending). The pool keeps twelve more for the queries made
-	// meanwhile and for the HTTP routes. postgres.js prints server notices on stdout by default,
-	// which would break the JSON log stream.
+// The connections that a service's pool opens at most, for the queries of a service of the
+// repository: an advisory lock holds a connection of its own, out of the pool, while it lasts, up to
+// sixteen at once (architecture.md, Sending), and the pool keeps twelve more for the queries made
+// meanwhile and for the HTTP routes.
+export const POOL_CONNECTIONS = 28;
+
+// What a handle is held to where the database is not the service's own: fewer connections, and a
+// time after which Postgres cancels a statement that runs, or that waits for a lock, the same on
+// each connection of the pool.
+export interface ConnectionLimits {
+	readonly max?: number;
+	readonly statementTimeoutMs?: number;
+	readonly lockTimeoutMs?: number;
+}
+
+export function connectDatabase(url: string, limits: ConnectionLimits = {}): DatabaseHandle {
+	// postgres.js prints server notices on stdout by default, which would break the JSON log
+	// stream. The settings go in the connection's start-up message, which no `ALTER ROLE ... SET` of
+	// the database's owner overrides.
 	const sql = postgres(url, {
-		max: 28,
+		max: limits.max ?? POOL_CONNECTIONS,
 		onnotice: () => undefined,
-		connection: LOST_CLIENT_SETTINGS
+		connection: {
+			...LOST_CLIENT_SETTINGS,
+			...(limits.statementTimeoutMs === undefined
+				? {}
+				: { statement_timeout: limits.statementTimeoutMs }),
+			...(limits.lockTimeoutMs === undefined ? {} : { lock_timeout: limits.lockTimeoutMs })
+		}
 	});
 	return {
 		sql,

@@ -70,6 +70,14 @@ export async function dropBridgeDatabase(adminUrl: string, bridgeId: string): Pr
 	}
 }
 
+// What the platform's reads of a bridge's database cost, whatever the database holds: a few
+// connections, and a time for a statement and for a lock, which Postgres enforces. The bridge's
+// role owns its database, and its views, functions and settings are the bridge's to make: only
+// what the platform asks for in the connection itself binds it.
+const READ_CONNECTIONS = 4;
+const READ_STATEMENT_TIMEOUT_MS = 30_000;
+const READ_LOCK_TIMEOUT_MS = 10_000;
+
 // Runs the work on the bridge's database, as the bridge's role, through the bridge's own queries,
 // then closes the connection.
 export async function withBridgeDatabase<T>(
@@ -79,7 +87,12 @@ export async function withBridgeDatabase<T>(
 ): Promise<T> {
 	const { databasePassword } = openSecrets(deps, bridge);
 	const database = connectDatabase(
-		makeBridgeDatabaseUrl(deps.config.databaseAdminUrl, bridge.id, databasePassword)
+		makeBridgeDatabaseUrl(deps.config.databaseAdminUrl, bridge.id, databasePassword),
+		{
+			max: READ_CONNECTIONS,
+			statementTimeoutMs: READ_STATEMENT_TIMEOUT_MS,
+			lockTimeoutMs: READ_LOCK_TIMEOUT_MS
+		}
 	);
 	try {
 		return await work(database);

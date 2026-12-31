@@ -4621,3 +4621,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the platform gives its own metrics and every bridge's in one page. What a bridge writes there must not change what the page says of the platform or of another bridge, nor make it a page that the text format does not allow, and a page of no end must not fill the platform's memory.
 - Limits: a page of 4 MiB costs the platform that much memory at each scrape, for each bridge.
 - Scope: `src/platform/bridges/metrics.ts`, `src/platform/bridges/metric-samples.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The platform's reads of a bridge's database are bounded
+
+- Decision: the platform reads a bridge's database through at most four connections, which Postgres holds to 30 seconds for a statement and 10 for a wait for a lock, set in the connection's start-up message, which no setting of the role changes. It copies a bridge's link periods 5,000 at a time, a million at most, past which the copy fails at its step, and waits at most six hours for a bridge's calls to the homeserver to end. A deletion so ends, or fails at its step with the Postgres code, and one run again after whoever runs the platform dropped the database ends.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge's role owns its database, with its views, functions and settings, so that what the platform reads there is the bridge's to make. Without a bound, a read that never ends would keep a deletion, and the platform's memory, for ever.
+- Limits: the bounds are choices, and not measures of a real bridge's database. A bridge that passes one fails its deletion at its step: the deletion run again goes on for the wait, and needs the database dropped by hand for the others, which loses the periods made since the last copy, so that the statement of that month may count fewer internal users.
+- Scope: `src/infra/db.ts`, `src/modules/link/periods.ts`, `src/platform/bridges/databases.ts`, `src/platform/bridges/link-periods.ts`, `src/platform/bridges/outbox-wait.ts`, `src/platform/bridges/creation.ts`, `docs/architecture.md`, `docs/deploy.md`.
