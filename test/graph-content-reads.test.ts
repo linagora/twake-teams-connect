@@ -214,16 +214,17 @@ function redirectToDownload(): Response {
 	return new Response(null, { status: 302, headers: { location: DOWNLOAD_URL } });
 }
 
-// The drive item's size, which Graph gives first, then where its content is downloaded from, and
-// the download.
+// The drive item's size and who made it, which Graph gives first, then where its content is
+// downloaded from, and the download.
 function makeFileAnswers(
 	download: () => Response,
 	itemBytes = 10,
-	redirect: () => Response = redirectToDownload
+	redirect: () => Response = redirectToDownload,
+	createdBy: unknown = undefined
 ): Answers {
 	return (url) => {
 		if (url.startsWith(`${GRAPH_URL}/shares/`) && url.includes('/driveItem?')) {
-			return Response.json({ size: itemBytes });
+			return Response.json({ size: itemBytes, createdBy });
 		}
 		if (url.startsWith(`${GRAPH_URL}/shares/`) && url.endsWith('/driveItem/content')) {
 			return redirect();
@@ -283,6 +284,53 @@ describe('the file that the Graph adapter reads', () => {
 		expect(summarizeRead(await read())).toEqual({ failure: 'UNSUPPORTED' });
 		expect(log.pulledBytes).toBeLessThanOrEqual(MAX_FILE_BYTES + CHUNK_BYTES);
 		expect(log.wasCancelled).toBe(true);
+	});
+});
+
+describe('who made the file that the Graph adapter reads', () => {
+	it.each([
+		['the user its drive item names', { user: { id: 'maker', displayName: 'Maker' } }, 'maker'],
+		['nobody when an application made it', { application: { id: 'app' } }, null],
+		['nobody when its drive item names a user without an id', { user: { displayName: 'M' } }, null],
+		['nobody when its drive item does not tell', undefined, null]
+	])('is %s', async (_, createdBy, creatorId) => {
+		stubAnswers(
+			makeFileAnswers(
+				() => makeContentResponse({ totalBytes: 10 }, makeLog()),
+				10,
+				redirectToDownload,
+				createdBy
+			)
+		);
+
+		const read = await adapter.readFile(ACCESS, FILE, MAX_FILE_BYTES);
+
+		expect(read.ok ? read.value.creatorId : read.failure).toBe(creatorId);
+	});
+});
+
+describe('the file that the Graph adapter looks for', () => {
+	it('is found by its drive item, whose content nobody asks for', async () => {
+		stubAnswers(() => Response.json({ id: 'item' }));
+
+		expect(await adapter.findFile(ACCESS, FILE)).toEqual({ ok: true, value: null });
+		expect(requests.map(({ url }) => url)).toEqual([
+			expect.stringMatching(
+				/^https:\/\/graph\.test\/v1\.0\/shares\/u![\w-]+\/driveItem\?\$select=id$/
+			)
+		]);
+	});
+
+	it.each([
+		[401, 'SIGN_IN_REQUIRED'],
+		[403, 'REFUSED'],
+		[404, 'NOT_FOUND'],
+		[429, 'RATE_LIMITED'],
+		[503, 'TRANSIENT']
+	])('is not found by an account that Graph answers %i', async (status, failure) => {
+		stubAnswers(() => new Response(null, { status }));
+
+		expect(await adapter.findFile(ACCESS, FILE)).toMatchObject({ ok: false, failure });
 	});
 });
 

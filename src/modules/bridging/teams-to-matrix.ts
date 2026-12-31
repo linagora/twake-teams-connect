@@ -990,7 +990,13 @@ async function relay(
 	const roomIds = { ...ids, roomId: room.roomId };
 	const images = await uploadImages(deps, { ...relayed, poster, ids: roomIds });
 	if (images.kind !== 'uploaded') return images;
-	const files = await uploadFiles(deps, { ...relayed, poster, ids: roomIds });
+	const files = await uploadFiles(deps, {
+		...relayed,
+		poster,
+		writer: message.sender,
+		recipients: decision.recipients,
+		ids: roomIds
+	});
 	if (files.kind !== 'uploaded') return files;
 	// The same Teams message always gets the same transaction ids, from its correlation id: a send
 	// the bridge repeats after a stop then gets the event the homeserver already made

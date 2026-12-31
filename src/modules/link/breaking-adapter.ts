@@ -105,6 +105,8 @@ export function makeLinkBreakingAdapter(adapter: TeamsAdapter, deps: LinkBreakDe
 			breakLinkIfRefused(access, 'readImage', adapter.readImage(access, ...rest)),
 		readFile: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'readFile', adapter.readFile(access, ...rest)),
+		findFile: (access, ...rest) =>
+			breakLinkIfSignInRequired(access, 'findFile', adapter.findFile(access, ...rest)),
 		readUserPhoto: (access, ...rest) =>
 			breakLinkIfSignInRequired(access, 'readUserPhoto', adapter.readUserPhoto(access, ...rest)),
 		listMembers: (access, ...rest) =>

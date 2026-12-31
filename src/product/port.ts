@@ -261,10 +261,12 @@ export interface MessageFile {
 	readonly location: string;
 }
 
-// A file's bytes, with their media type.
+// A file's bytes, with their media type, and the id of the Teams user who made the file, null where
+// Teams names none.
 export interface FileContent {
 	readonly bytes: Uint8Array;
 	readonly contentType: string;
+	readonly creatorId: string | null;
 }
 
 // The largest image an adapter sends. "The maximum possible size of hosted content is 4 MB", a
@@ -602,6 +604,10 @@ export interface TeamsAdapter {
 		file: MessageFile,
 		maxBytes: number
 	): Promise<AdapterResult<FileContent>>;
+	// Whether the link's account opens a file attached to a message, asked with the access
+	// refreshFileAccess gave, without reading the file: a message may name a file that only some of
+	// the chat's members open.
+	findFile(access: LinkAccess, file: MessageFile): Promise<AdapterResult<null>>;
 	// A Teams user's profile photo, read with the access refreshPhotoAccess gave. NOT_FOUND for a
 	// Teams user without one, which Graph answered 404 ImageNotFound (run R12, 2026-12-14). What
 	// Graph answers for a Teams user out of the link account's directory, as a partner of another

@@ -43,6 +43,7 @@ export const CALLING_OPERATIONS = [
 	'readMessage',
 	'readImage',
 	'readFile',
+	'findFile',
 	'readUserPhoto',
 	'listMembers',
 	'listChatsSince',

@@ -722,6 +722,24 @@ export function describeTeamsAdapterContract(
 			});
 			expect(content.contentType).toBe(CONTRACT_FILE.contentType);
 			expect(Buffer.from(content.bytes).equals(Buffer.from(CONTRACT_FILE.bytes))).toBe(true);
+			expect(content.creatorId).toBe(chat.other.teamsUserId);
+		});
+
+		it('finds a file attached to a message with the access of an account that opens it, and refuses one whose location names nothing', async (context) => {
+			const { adapter, guest, postFileMessage } = current();
+			if (postFileMessage === null) return context.skip('The target cannot attach a file');
+			const { link, access } = await fetchLinkedAccess(guest);
+			const chat = await current().makeOneOnOneChat(link, guest.type);
+			const messageId = await postFileMessage(chat, CONTRACT_FILE);
+			const message = expectSuccess(await adapter.readMessage(access, chat.chatId, messageId));
+			const [file] = message.files;
+			if (file === undefined) throw new Error('The message attaches no file');
+			const fileAccess = await fetchFileAccess(guest);
+
+			expect(await adapter.findFile(fileAccess, file)).toEqual({ ok: true, value: null });
+			expect(
+				await adapter.findFile(fileAccess, { ...file, location: `${file.location}.absent` })
+			).toMatchObject({ ok: false });
 		});
 
 		it('answers UNSUPPORTED to read an attached file larger than the size it is given', async (context) => {
