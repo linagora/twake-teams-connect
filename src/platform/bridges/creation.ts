@@ -12,7 +12,8 @@ import { ControlPlaneError, RegistrationRefusedError } from '../organizations/co
 import { ForcedUpdateError } from '../organizations/forced-update.js';
 import {
 	OrganizationRegistrationError,
-	type OrganizationRegistrar
+	type OrganizationRegistrar,
+	type RegistrationRecord
 } from '../organizations/registrar.js';
 import { WAITING_FOR_HOME_TENANT } from '../schema.js';
 import type { TraceAuthor } from '../trace/store.js';
@@ -40,6 +41,7 @@ import {
 	saveBridge,
 	saveBridgeRequest,
 	saveBridgeStepsEnd,
+	saveMayBeRegistered,
 	type BridgeRequest,
 	type BridgeRow
 } from './store.js';
@@ -155,6 +157,16 @@ export async function createBridge(
 	});
 }
 
+// What a run of the steps keeps of whether the control plane may hold the bridge's registrations
+// (decisions, 2026-12-31). A refusal gives back what the bridge held when the run began: the control
+// plane that refuses registers nothing, and still holds what an earlier run registered.
+function makeRegistrationRecord(deps: BridgeRunnerDeps, bridge: BridgeRow): RegistrationRecord {
+	return {
+		beforeAsking: () => saveMayBeRegistered(deps.database, bridge.id, true),
+		afterRefusal: () => saveMayBeRegistered(deps.database, bridge.id, bridge.mayBeRegistered)
+	};
+}
+
 export type CreationStepsResult = Exclude<CreationResult, { readonly kind: 'exists' }>;
 
 // Goes on with the steps of a creation that a stop of the platform interrupted, in the bridge's turn,
@@ -210,7 +222,8 @@ export async function runCreationSteps(
 						appserviceUrl: makeBridgeUrl(deps.config.internalUrl, bridge.id)
 					},
 					secrets
-				)
+				),
+				makeRegistrationRecord(deps, bridge)
 			);
 			step = 'start';
 			const started = await startBridgeProcess(deps, bridge, secrets, databaseUrl);

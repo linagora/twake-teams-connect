@@ -10,13 +10,28 @@ import { changeRegistrationToItsEnd } from './forced-update.js';
 // the bridge's two registrations and renders the Synapse with them (decisions, 2026-12-23), each
 // change followed to the end of the control plane's check of it (decisions, 2026-12-19, #278).
 export interface OrganizationRegistrar {
-	register(bridge: OrganizationBridge, registrations: BridgeRegistrations): Promise<void>;
+	register(
+		bridge: OrganizationBridge,
+		registrations: BridgeRegistrations,
+		record: RegistrationRecord
+	): Promise<void>;
 	// Takes the bridge off the organization's Synapse, then deletes its registrations, which no
 	// render then uses. A bridge that is not registered gets no update, but the control plane is
 	// asked all the same, and refuses while the organization is suspended or its last deployment did
-	// not succeed (decisions, 2026-12-24). Each part can run again.
+	// not succeed (decisions, 2026-12-24): a caller asks it for a bridge that may be registered alone
+	// (decisions, 2026-12-31). Each part can run again.
 	unregister(bridge: OrganizationBridge): Promise<void>;
 	isDeployed(bridge: OrganizationBridge): Promise<boolean>;
+}
+
+// What the platform keeps of whether the control plane may hold a bridge's registrations, which
+// `register` writes around each call that may register it (decisions, 2026-12-31).
+export interface RegistrationRecord {
+	// Saved before the call, whatever its answer: a call whose answer is lost may have registered the
+	// bridge, and a platform that stops meanwhile must find it saved.
+	beforeAsking(): Promise<void>;
+	// Saved once the control plane refused the call, which registered nothing.
+	afterRefusal(): Promise<void>;
 }
 
 export class OrganizationRegistrationError extends Error {
@@ -34,7 +49,7 @@ export function makeOrganizationRegistrar({
 	updateTimeoutMs
 }: OrganizationRegistrarDeps): OrganizationRegistrar {
 	return {
-		register: async (bridge, registrations) => {
+		register: async (bridge, registrations, record) => {
 			if (!(await controlPlane.isDeployed(bridge.organizationId))) {
 				throw new OrganizationRegistrationError(
 					'The control plane deploys no Twake Chat for the organization'
@@ -43,7 +58,15 @@ export function makeOrganizationRegistrar({
 			await changeRegistrationToItsEnd(
 				controlPlane,
 				bridge.organizationId,
-				{ ask: () => controlPlane.registerBridge(bridge, registrations), asksOnceFailed: false },
+				{
+					ask: async () => {
+						await record.beforeAsking();
+						const answer = await controlPlane.registerBridge(bridge, registrations);
+						if (answer.kind === 'refused') await record.afterRefusal();
+						return answer;
+					},
+					asksOnceFailed: false
+				},
 				updateTimeoutMs
 			);
 		},

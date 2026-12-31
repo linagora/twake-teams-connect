@@ -31,13 +31,23 @@ export interface FakeWorkplace {
 	// hold is released, as it does for the minutes that it deploys and checks an organization's
 	// releases. A test that holds an update releases it, or the fake cannot close.
 	holdNextUpdate(): HeldUpdate;
+	// The control plane receives the next registration of a bridge and does not answer it until the
+	// hold is released, as a request that its network or its queue delays. A test that holds one
+	// releases it, or the platform's call waits for its timeout.
+	holdNextRegistration(): HeldRegistration;
 	// The organization's status says verifying, as while the control plane checks an operation
 	// someone else began, until the returned function ends it with a deployment of its own: a change
 	// meanwhile answers 409.
 	holdAnotherOperation(organizationId: string): () => void;
+	// The organization's last deployment failed, as after a check that did not pass, which the
+	// deployment team has not mended yet: its status says failed until recoverDeployment.
+	failDeployment(organizationId: string): void;
 	// The organization's deployment succeeded again, as after the deployment team's fix, with the
 	// registrations of its last update that passed.
 	recoverDeployment(organizationId: string): void;
+	// Every call the platform made to the control plane, in order, with its method and its path
+	// below the control plane's address: what a test reads to tell that a bridge was never asked for.
+	readonly requests: readonly { readonly method: string; readonly path: string }[];
 	// The changes that answered 409 to another operation, and the status reads while one ran.
 	readonly busyAnswers: number;
 	readonly busyStatusReads: number;
@@ -48,6 +58,13 @@ export interface HeldUpdate {
 	// Settles once the control plane took the update and shows it as updating.
 	readonly taken: Promise<void>;
 	// The control plane goes on with the update and ends it, as when its check passes.
+	release(): void;
+}
+
+export interface HeldRegistration {
+	// Settles once the control plane received the request, which it has not answered.
+	readonly received: Promise<void>;
+	// The control plane answers the request as it would have, had it not been held.
 	release(): void;
 }
 
@@ -63,6 +80,9 @@ export type FakeDeploymentState = 'succeeded' | 'updating' | 'verifying' | 'fail
 // The control plane takes a forced update from a queue a moment after it answered 202: until
 // then, its status still shows the deployment before the update.
 const PICKUP_MS = 300;
+
+// Where the control plane serves its deployments, which `controlPlaneUrl` ends with.
+const API_PREFIX = '/api/v1/deployments';
 
 function makeStatus(
 	status: FakeDeploymentStatus['status'],
@@ -136,6 +156,7 @@ export async function startFakeWorkplace(
 	const token = makeToken();
 	const secrets = new Map<string, Readonly<Record<string, string>>>();
 	const updates: ForcedUpdate[] = [];
+	const requests: { method: string; path: string }[] = [];
 	const renders = new Map<string, Promise<void>>();
 	const statuses = new Map<string, FakeDeploymentStatus>();
 	// The registrations each organization's last update that passed its check rendered.
@@ -143,6 +164,10 @@ export async function startFakeWorkplace(
 	let refusesUpdate = false;
 	let heldNextUpdate: {
 		readonly markTaken: () => void;
+		readonly released: Promise<void>;
+	} | null = null;
+	let heldNextRegistration: {
+		readonly markReceived: () => void;
 		readonly released: Promise<void>;
 	} | null = null;
 	const updateControls = {
@@ -192,6 +217,9 @@ export async function startFakeWorkplace(
 	};
 
 	const app = fastify({ logger: false });
+	app.addHook('onRequest', async (request) => {
+		requests.push({ method: request.method, path: request.url.slice(API_PREFIX.length) });
+	});
 	app.addHook('onRequest', async (request, reply) => {
 		if (request.headers.authorization !== `Bearer ${token}`) {
 			await reply.code(401).send({ error: 'Unauthorized' });
@@ -309,6 +337,10 @@ export async function startFakeWorkplace(
 		if (!organizations.has(organizationId)) {
 			return reply.code(404).send({ error: 'Deployment not found' });
 		}
+		const hold = heldNextRegistration;
+		heldNextRegistration = null;
+		hold?.markReceived();
+		await hold?.released;
 		const refusal = findRefusal(organizationId);
 		if (refusal !== null) return reply.code(409).send({ error: refusal });
 		const entries = makeEntries(bridgeId);
@@ -400,9 +432,10 @@ export async function startFakeWorkplace(
 	const address = app.server.address();
 	if (address === null || typeof address === 'string') throw new Error('The fake has no port');
 	return {
-		controlPlaneUrl: `http://127.0.0.1:${address.port}/api/v1/deployments`,
+		controlPlaneUrl: `http://127.0.0.1:${address.port}${API_PREFIX}`,
 		token,
 		updates,
+		requests,
 		listSecretNames: () => [...secrets.keys()].sort(),
 		readSecret: (name) => secrets.get(name) ?? null,
 		writeSecret: (name, data) => {
@@ -423,11 +456,20 @@ export async function startFakeWorkplace(
 			heldNextUpdate = { markTaken: taken.resolve, released: released.promise };
 			return { taken: taken.promise, release: released.resolve };
 		},
+		holdNextRegistration: () => {
+			const received = Promise.withResolvers<void>();
+			const released = Promise.withResolvers<void>();
+			heldNextRegistration = { markReceived: received.resolve, released: released.promise };
+			return { received: received.promise, release: released.resolve };
+		},
 		holdAnotherOperation: (organizationId) => {
 			statuses.set(organizationId, makeStatus('verifying', readStatus(organizationId).deployedAt));
 			return () => {
 				statuses.set(organizationId, makeStatus('succeeded', new Date().toISOString()));
 			};
+		},
+		failDeployment: (organizationId) => {
+			statuses.set(organizationId, makeStatus('failed', readStatus(organizationId).deployedAt));
 		},
 		recoverDeployment: (organizationId) => {
 			statuses.set(organizationId, makeStatus('succeeded', readStatus(organizationId).deployedAt));

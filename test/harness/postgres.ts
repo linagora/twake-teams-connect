@@ -830,6 +830,45 @@ export async function forgetWhereHomeserverUrlsCameFrom(
 	});
 }
 
+// A bridge to save with the columns that the build before the platform kept whether the control
+// plane may hold its registrations had, in the state the test says.
+export interface BridgeWithoutRegistrationMark {
+	readonly id: string;
+	readonly organizationId: string;
+	readonly state: 'creating' | 'waiting for its home tenant' | 'running' | 'deleting' | 'deleted';
+}
+
+// Saves bridges that name no value for the column that records whether the control plane may hold
+// their registrations: those of that build, in a database migrated as far as it went, and any that
+// is saved after the migration with the column's default.
+export async function saveBridgesWithoutRegistrationMark(
+	platformUrl: string,
+	bridges: readonly BridgeWithoutRegistrationMark[]
+): Promise<void> {
+	await withConnection(platformUrl, async (sql) => {
+		for (const { id, organizationId, state } of bridges) {
+			await sql`
+				insert into platform.bridges (id, organization_id, server_name, homeserver_url, twake_chat_url, tenants, allowlist, secrets, secrets_key_id, state)
+				values (${id}, ${organizationId}, 'bridge.example.com', 'http://synapse.example.com:8008', 'https://chat.example.com', ${sql.json({ partners: [] })}, ${sql.json([])}, 'sealed', 'key', ${state})
+			`;
+		}
+	});
+}
+
+// Whether the platform holds that the control plane may hold the bridge's registrations, which
+// decides whether its deletion asks the control plane.
+export async function readMayBeRegistered(platformUrl: string, bridgeId: string): Promise<boolean> {
+	const [row] = await withConnection(
+		platformUrl,
+		(sql) =>
+			sql<{ mayBeRegistered: boolean }[]>`
+				select may_be_registered as "mayBeRegistered" from platform.bridges where id = ${bridgeId}
+			`
+	);
+	if (row === undefined) throw new Error(`The platform holds no bridge ${bridgeId}`);
+	return row.mayBeRegistered;
+}
+
 // Records that the last attempt through a connection URL failed, as the pages of a connection do
 // when a tenant admin refuses the consent, at the time the test says, which a page gives its own.
 export async function failConnection(
