@@ -19,7 +19,7 @@ import {
 	type LinkedGuest
 } from './subscriptions.js';
 import type { TestTenant } from './teams.js';
-import { waitForValue, waitUntil } from './wait.js';
+import { waitForValue, waitUntil, type WaitOptions } from './wait.js';
 
 // A Teams user without a link.
 export interface TeamsUser {
@@ -119,14 +119,16 @@ export async function waitForNotices(
 	stack: Stack,
 	guest: LinkedGuest,
 	room: Pick<JoinedRoom, 'roomId'>,
-	expected = 1
+	expected = 1,
+	options: WaitOptions = {}
 ): Promise<TimelineNotice[]> {
 	return waitForValue(
 		async () => {
 			const notices = await guest.user.matrix.fetchNotices(room.roomId, stack.botUserId);
 			return notices.length >= expected ? notices : null;
 		},
-		`${String(expected)} notice(s) of the bridge bot`
+		`${String(expected)} notice(s) of the bridge bot`,
+		options
 	);
 }
 
@@ -134,12 +136,17 @@ export async function waitForNotices(
 export async function waitForContents(
 	guest: LinkedGuest,
 	room: JoinedRoom,
-	expected: number
+	expected: number,
+	options: WaitOptions = {}
 ): Promise<TimelineContent[]> {
-	return waitForValue(async () => {
-		const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
-		return contents.length >= expected ? contents : null;
-	}, `${expected} message(s) of the ghost`);
+	return waitForValue(
+		async () => {
+			const contents = await guest.user.matrix.fetchMessageContents(room.roomId, room.ghostUserId);
+			return contents.length >= expected ? contents : null;
+		},
+		`${expected} message(s) of the ghost`,
+		options
+	);
 }
 
 // The ghost's messages in the room that a redaction emptied, once there are as many as expected.

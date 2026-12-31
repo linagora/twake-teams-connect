@@ -179,6 +179,7 @@ const read = z.object({
 	operation: z.enum([
 		'readMessage',
 		'readImage',
+		'readFile',
 		'readUserPhoto',
 		'listMembers',
 		'listChatsSince',

@@ -26,6 +26,10 @@ import { registerTenantConnectionRoutes } from './tenant-connection.js';
 // The most cards a test message attaches, which tests need few of.
 const MAX_CARDS = 5;
 
+// The most images and files a test message holds. A Teams client sends fewer, ten files at most, but
+// the bridge's bounds are tested with a message that holds far more than it reads.
+const MAX_ATTACHMENTS = 1_000;
+
 const newUser = z.object({
 	email: z.email(),
 	type: z.enum(['Member', 'Guest']),
@@ -68,8 +72,8 @@ const attachedFile = z.object({
 });
 const messageContent = z.object({
 	content: z.string(),
-	images: z.array(pastedImage).max(10).default([]),
-	files: z.array(attachedFile).max(10).default([])
+	images: z.array(pastedImage).max(MAX_ATTACHMENTS).default([]),
+	files: z.array(attachedFile).max(MAX_ATTACHMENTS).default([])
 });
 const newMessage = messageContent
 	.extend({

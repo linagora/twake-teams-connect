@@ -180,10 +180,20 @@ async function handleEntry(
 		try {
 			await withChatLock(deps.database, chatId, async () => {
 				await countRun(deps, entry);
+				// An entry works for as long as a pass takes entries, halfway to being stuck, whatever its
+				// number of images and files. A stop of the bridge does not cut it short: the images it
+				// left unread would never be read.
+				const isOutOfTime = makePassDeadline(deps.stuckAfterMs, () => false);
 				const { linkId, receivedAt } = entry;
 				const handling: Handling =
 					target.kind === 'recent_chat'
-						? await openRecentChat(deps, { linkId, chatId, receivedAt }, accesses, mayWait)
+						? await openRecentChat(
+								deps,
+								{ linkId, chatId, receivedAt },
+								accesses,
+								mayWait,
+								isOutOfTime
+							)
 						: await bridgeNotifiedMessage(
 								deps,
 								{
@@ -194,7 +204,8 @@ async function handleEntry(
 									receivedAt
 								},
 								accesses,
-								mayWait
+								mayWait,
+								isOutOfTime
 							);
 				switch (handling.kind) {
 					case 'postponed':
