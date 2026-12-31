@@ -4517,3 +4517,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
 - Why: the server name joins the media path in the download's address, and the request goes under the application service token: the address must stay under that path whatever the URI holds. No server name of Matrix begins with a dot.
 - Scope: `src/homeserver/gateway.ts`, `test/media-download-url.test.ts`.
+
+## 2026-12-31, [Product] An image pasted in Teams crosses as an image for four image types
+
+- Decision: an image pasted in a Teams message crosses as an image for PNG, JPEG, GIF and WebP, the types an attached file crosses as an image of (decision of 2026-12-12, "A file attached in Teams crosses as a file, or as an image for four image types"), and is told as an image that did not cross for any other.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: a browser may not draw an HEIC photo or an SVG drawing. One type is then not an image for a file and another for a pasted picture.
+- Limits: a pasted image of another type shows in Teams only: the notice tells to open it there.
+- Scope: `src/modules/bridging/`, `test/images.test.ts`, `docs/architecture.md`.

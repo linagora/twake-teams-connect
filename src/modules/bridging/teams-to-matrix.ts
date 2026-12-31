@@ -88,7 +88,13 @@ import {
 	type MayWait,
 	type TemporaryFailure
 } from './retry.js';
-import { isShownAsImage, MAX_FILES_READ, uploadFiles, type PendingFile } from './teams-files.js';
+import {
+	findImageExtension,
+	isShownAsImage,
+	MAX_FILES_READ,
+	uploadFiles,
+	type PendingFile
+} from './teams-files.js';
 import { computePlainText } from './text.js';
 
 // How lately Teams created a message the bridge never relayed for an update of it to show it: the
@@ -108,12 +114,6 @@ const MAX_IMAGES_READ = 20;
 // attachments than Teams lets one carry keeps its notice within what the homeserver takes. The others
 // are told with the notice of the attachments the bridge shows nothing of.
 const MAX_FILES_NAMED = MAX_FILES_READ;
-
-// The extension of an image's file name is its media type's subtype, but for these.
-const IMAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
-	['jpeg', 'jpg'],
-	['svg+xml', 'svg']
-]);
 
 export const NOTIFICATION_OUTCOMES = [
 	'relayed',
@@ -1554,7 +1554,7 @@ async function uploadImage(
 	}
 	const fileName = makeImageFileName(index, read.value.contentType);
 	if (fileName === null) {
-		deps.logger.warn({ ...imageIds, failure: 'not an image' }, 'image not read');
+		deps.logger.warn({ ...imageIds, failure: 'not a type shown as an image' }, 'image not read');
 		return MISSED;
 	}
 	const upload = await deps.gateway.uploadMedia(poster, { ...read.value, fileName });
@@ -1570,13 +1570,11 @@ async function uploadImage(
 	return MISSED;
 }
 
-// The image's file name, after its place in the message and its media type's subtype; null for
-// content of another type than an image.
+// The image's file name, after its place in the message and its media type; null for content of a
+// type that the portal room does not show as an image.
 function makeImageFileName(index: number, contentType: string): string | null {
-	const [type, subtype = ''] = contentType.split('/');
-	if (type !== 'image' || subtype === '') return null;
-	const extension = IMAGE_EXTENSIONS.get(subtype) ?? subtype.replace(/[^a-z0-9]/g, '');
-	return `image-${index + 1}.${extension}`;
+	const extension = findImageExtension(contentType);
+	return extension === null ? null : `image-${index + 1}.${extension}`;
 }
 
 function toImageMessage(

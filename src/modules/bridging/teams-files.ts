@@ -59,17 +59,24 @@ export interface FileSource {
 }
 
 // The image types a file crosses as an image of, which Twake Chat shows in the room, as it showed a
-// PNG in the trial of 2026-12-12; a file of any other type, an SVG or a HEIC image included,
-// crosses as a file (decisions, 2026-12-12).
-const IMAGE_FILE_TYPES: ReadonlySet<string> = new Set([
-	'image/png',
-	'image/jpeg',
-	'image/gif',
-	'image/webp'
+// PNG in the trial of 2026-12-12, each with the extension of its file name; a file of any other type,
+// an SVG or a HEIC image included, crosses as a file (decisions, 2026-12-12). An image pasted in a
+// message crosses as an image of these types alone, and is told as not shown otherwise.
+const IMAGE_FILE_TYPES: ReadonlyMap<string, string> = new Map([
+	['image/png', 'png'],
+	['image/jpeg', 'jpg'],
+	['image/gif', 'gif'],
+	['image/webp', 'webp']
 ]);
 
 export function isShownAsImage(file: FileMessage): boolean {
 	return IMAGE_FILE_TYPES.has(file.mimetype);
+}
+
+// The extension of the file name of an image of this media type, or null when the portal room shows
+// no image of that type.
+export function findImageExtension(mediaType: string): string | null {
+	return IMAGE_FILE_TYPES.get(mediaType) ?? null;
 }
 
 type FileUpload =
