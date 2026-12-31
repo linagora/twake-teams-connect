@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { MAX_CHAT_ADDRESSES } from '../src/modules/chat-request/command.js';
 import { CHAT_USAGE, makeOpenedAnswer, makeUnsupportedAnswer } from './harness/chat-answers.js';
 import { askBot, linkAccount } from './harness/linking.js';
 import { parseLogLines, type LogLine } from './harness/log-guard.js';
 import { fetchMetric } from './harness/metrics.js';
+import { fetchChatRequests } from './harness/postgres.js';
 import {
 	linkGuestWithSubscription,
 	waitForInvite,
@@ -224,19 +226,25 @@ describe('the chat command', () => {
 		expect(answer).toBe('Vous n’avez aucune liaison.');
 	});
 
-	it('answers chat without an address, or with one that is none among several, with how to use it', async () => {
+	it('answers chat without an address, with one that is none among several, or with more addresses than it takes, with how to use it, and keeps no request', async () => {
 		const guest = await linkGuestWithSubscription(stack(), 'kim');
 		const { partner } = stack().teams;
+		const tooMany = Array.from(
+			{ length: MAX_CHAT_ADDRESSES + 1 },
+			(_, index) => `person${String(index)}@${partner.emailDomain}`
+		);
 
 		const answers = [];
 		for (const command of [
 			'chat',
 			'chat not-an-address',
-			`chat a@${partner.emailDomain} not-an-address`
+			`chat a@${partner.emailDomain} not-an-address`,
+			`chat ${tooMany.join(' ')}`
 		]) {
 			answers.push(await askBot(stack(), guest.user, guest.roomId, command));
 		}
 
-		expect(answers).toEqual([CHAT_USAGE, CHAT_USAGE, CHAT_USAGE]);
+		expect(answers).toEqual([CHAT_USAGE, CHAT_USAGE, CHAT_USAGE, CHAT_USAGE]);
+		expect(await fetchChatRequests(stack().databaseUrl, guest.user.matrix.userId)).toEqual([]);
 	});
 });

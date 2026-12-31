@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { findMembership } from './harness/closed-rooms.js';
 import { askBot, hideIssuedTokens, linkAccount } from './harness/linking.js';
 import type { RoomMember } from './harness/matrix-user.js';
+import { parseLogLines } from './harness/log-guard.js';
 import {
 	addTeamsUser,
 	linkGuestWithSubscription,
@@ -51,7 +52,7 @@ async function openGroupRoom(
 
 describe("a group portal room's members", () => {
 	const stack = useStack({
-		internalUsers: ['hana', 'ivo', 'jade', 'kai', 'lena', 'mila', 'nora', 'olga']
+		internalUsers: ['hana', 'ivo', 'jade', 'kai', 'lena', 'mila', 'nora', 'olga', 'pia', 'quin']
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked.
 	afterEach(async () => {
@@ -191,5 +192,49 @@ describe("a group portal room's members", () => {
 		expect(lateGhost?.membership).toBe('join');
 		expect(invite.roomId).toBe(roomId);
 		expect(findMembership(after, late.user.matrix.userId)).toBe('join');
+	});
+
+	it('remove an internal user the chat no longer lists with the next message, when the event of their removal never reached the bridge', async () => {
+		const guest = await linkGuestWithSubscription(stack(), 'pia');
+		const removedUser = await linkGuestWithSubscription(stack(), 'quin');
+		const nils = await addTeamsUser(stack(), 'Nils');
+		const { chatId, roomId } = await openGroupRoom(stack(), guest, nils, [
+			nils.id,
+			guest.teamsUserId,
+			removedUser.teamsUserId
+		]);
+		const invite = await waitForInvite(removedUser);
+		await removedUser.user.matrix.joinRoom(invite.roomId);
+		// Teams tells the removal to each subscription of the chat's members and of the removed one.
+		await stack().simulator.dropNextNotifications(2);
+
+		await stack().simulator.changeMembers(chatId, { removed: [removedUser.teamsUserId] });
+		await stack().simulator.postMessage(chatId, nils.id, '<p>Sans lui</p>');
+		const members = await waitForMembers(
+			guest,
+			roomId,
+			(listed) => findMembership(listed, removedUser.user.matrix.userId) === 'leave',
+			'the internal user the chat no longer lists removed'
+		);
+
+		const nilsGhost = members.find(
+			({ displayName }) => displayName === `${nils.displayName} (Teams)`
+		);
+		if (nilsGhost === undefined) throw new Error("Nils's ghost is not in the room");
+		const written = await waitForValue(async () => {
+			const messages = await guest.user.matrix.fetchMessages(roomId, nilsGhost.userId);
+			return messages.some(({ body }) => body === 'Sans lui') ? messages : null;
+		}, "Nils's message");
+		expect(written.map(({ body }) => body)).toEqual(['Bonjour', 'Sans lui']);
+		expect(findMembership(members, guest.user.matrix.userId)).toBe('join');
+		expect(findGhostMembership(members, nils)).toBe('join');
+		// The room followed from the message: the event of the removal was never handled.
+		const followsOfEvents = parseLogLines(stack().bridge.process).filter(
+			(line) =>
+				line['msg'] === 'notification handled' &&
+				line['outcome'] === 'members' &&
+				line['roomId'] === roomId
+		);
+		expect(followsOfEvents).toEqual([]);
 	});
 });

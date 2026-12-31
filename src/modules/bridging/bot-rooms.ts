@@ -5,11 +5,11 @@ import type { HomeserverCallResult, HomeserverGateway } from '../../homeserver/g
 // holds no Teams user without a link any more (#17). After a restart, it brings the bot in again,
 // which changes nothing, and reads each such room again before its next message.
 export class BridgeBotRooms {
-	readonly #gateway: HomeserverGateway;
+	readonly #gateway: Pick<HomeserverGateway, 'inviteBot' | 'joinRoom'>;
 	readonly #rooms = new Set<string>();
 	readonly #members = new Map<string, ReadonlySet<string>>();
 
-	constructor(gateway: HomeserverGateway) {
+	constructor(gateway: Pick<HomeserverGateway, 'inviteBot' | 'joinRoom'>) {
 		this.#gateway = gateway;
 	}
 
@@ -27,11 +27,16 @@ export class BridgeBotRooms {
 		return joined;
 	}
 
-	// Whether this process made the room hold each of the users, so that a message reads the room's
-	// members only when it brings someone new, as a link made later (#16).
-	hasMembers(roomId: string, userIds: readonly string[]): boolean {
+	// Whether this process made the room hold exactly these users, so that a message reads the room's
+	// members only when the chat's listing differs from what the last follow left: someone new, as a
+	// link made later (#16), or someone the chat no longer lists, whose removal Teams' event may not
+	// have told yet. The follow remembers what the listing asked, whoever it could not bring in or
+	// take out, so that the same listing does not follow the room again.
+	holdsExactly(roomId: string, userIds: readonly string[]): boolean {
 		const members = this.#members.get(roomId);
-		return members !== undefined && userIds.every((userId) => members.has(userId));
+		if (members === undefined) return false;
+		const listed = new Set(userIds);
+		return members.size === listed.size && [...listed].every((userId) => members.has(userId));
 	}
 
 	// The users this process made the room hold, which replace those it remembered: an in-memory

@@ -444,9 +444,10 @@ export function computeGroupRoomName(group: Pick<GroupChat, 'topic' | 'unlinked'
 // it, posts its notices there, the opening notice first. The sender's ghost is made to join and
 // given its name in the room each time, which this process does once per room: a ghost a failure
 // kept out at creation joins with its first message. An existing room follows the chat's members
-// when the message brings someone this process did not make the room hold, as a Teams user added
-// to the chat or an internal user who linked since (#16), before anything is posted there. A room
-// the bridge found encrypted stops there (#12).
+// when the message lists others than this process made the room hold: someone new, as a Teams user
+// added to the chat or an internal user who linked since (#16), or someone the chat no longer
+// lists, whose removal the event of Teams may not have told yet, before anything is posted there.
+// A room the bridge found encrypted stops there (#12).
 export async function ensureGroupPortalRoom(
 	deps: PortalRoomDeps,
 	group: GroupChat,
@@ -468,7 +469,10 @@ export async function ensureGroupPortalRoom(
 	if (!room.ok) return room;
 	const { roomId } = room;
 	const roomIds = { ...ids, roomId };
-	if (existing !== null && !deps.botRooms.hasMembers(roomId, computeGroupMemberIds(deps, group))) {
+	if (
+		existing !== null &&
+		!deps.botRooms.holdsExactly(roomId, computeGroupMemberIds(deps, group))
+	) {
 		const followed = await followGroupMembers(deps, roomId, group, ids);
 		if (!followed.ok) return { ok: false, step: 'room', failure: followed.failure };
 	}
@@ -499,7 +503,7 @@ export interface ClosedPortalRoom {
 // The open portal room of a chat whose members all have a link, under the chat's lock, which the
 // caller holds, ready for a linked internal user to post in under their own Matrix account (#17): no
 // Teams user without a link writes there or holds a ghost, so that none is made or brought in. The
-// room follows the chat's members when the message brings someone this process did not make the room
+// room follows the chat's members when the message lists others than this process made the room
 // hold, a 1:1's as a group's (#16): an internal user who linked since may write before the room
 // review that their link queued has run, when they are not in the room yet and the ghost of their
 // Teams account holds it still, which gives the bridge bot the room's power as it leaves. Each
@@ -523,7 +527,7 @@ export async function ensureOpenPortalRoom(
 	const isGroup = chat.chatType === 'group';
 	const group = { unlinked: [], linkedUserIds: chat.linkedUserIds };
 	const roomIds = { ...ids, roomId };
-	if (!deps.botRooms.hasMembers(roomId, computeGroupMemberIds(deps, group))) {
+	if (!deps.botRooms.holdsExactly(roomId, computeGroupMemberIds(deps, group))) {
 		const followed = await followGroupMembers(deps, roomId, group, ids, isGroup ? null : existing);
 		if (!followed.ok) return { ok: false, step: 'room', failure: followed.failure };
 	}
@@ -727,7 +731,12 @@ export async function followGroupMembers(
 			: (userId) => [...ghostIds, ...linkedUserIds].find((id) => id !== userId) ?? null
 	);
 	if (!usersJoined.ok) return usersJoined;
-	deps.botRooms.rememberMembers(roomId, [...ghostIds, ...linkedUserIds]);
+	// What the listing asked, the creator whose power could not be handed over left out: it stays in
+	// the room, and the next message, which lists no such member, does not follow again for it.
+	deps.botRooms.rememberMembers(
+		roomId,
+		[...ghostIds, ...linkedUserIds].filter((userId) => userId !== leavingCreator)
+	);
 	return { ok: true, value: { ghostsJoined, ghostsLeft, usersInvited, usersRemoved } };
 }
 

@@ -4549,3 +4549,27 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: that host never receives the link's access token, so that its `401` says nothing of the link, and a sign-in would mend nothing.
 - Limits: the file is not asked again, though a new redirect of Graph might give an address that works. No run has shown what a download host answers for a file it cannot give, so its other statuses keep the reading of any call.
 - Scope: `src/product/graph/client.ts`, `src/product/graph/adapter.ts`, `test/graph-content-reads.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Product] The `chat` command takes at most 20 addresses
+
+- Decision: the `chat` command takes at most 20 addresses, counted as typed. With more, the bridge bot answers with how to use the command and stores no request.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge resolves each address with a call of its own and gives each person without a link a ghost, so that the work of a request grows with its addresses, and a command typed by hand names far fewer. Teams takes 250 people in a private chat ([Limits and specifications for Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams), updated 2026-12-15, read 2026-12-31).
+- Limits: the answer does not name the bound. A larger group opens from Teams, and shows in Twake Chat with its first message.
+- Scope: `src/modules/chat-request/command.ts`, `test/chat-command-addresses.test.ts`, `test/chat-command.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A request on Graph's two paths holds at most 1 MiB and 5,000 items, and writes one line
+
+- Decision: a request posted to the notification or the lifecycle path holds at most 1 MiB, else it gets `413`, and the bridge reads its first 5,000 items. Those past that are dropped unread, counted as rejected, and answered `202` as the rest of the request is. One line of the log, `notification dropped` or `lifecycle event dropped`, tells everything a request dropped: how many, how many for each reason, and ten subscription ids and ten link ids at most.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the two paths are public, and a request is read before anything proves it Graph's. Microsoft documents no size for a batch of change notifications (Change notifications through webhooks, updated 2026-04-22, and the changeNotificationCollection resource, updated 2026-04-07, read 2026-12-31): both bounds are the bridge's. An item the bridge could admit measures 234 bytes with ids of the lengths Graph uses, so that about 4,460 fit in a megabyte: the second bound cuts only what no subscription sent.
+- Limits: the bridge limits no rate of requests, which belongs in front of it.
+- Scope: `src/modules/inbox/endpoint.ts`, `test/notification-requests.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A member Teams removed leaves the portal room with the next message
+
+- Decision: a message relayed into a portal room makes the room follow the chat's members whenever the listing it reads differs from what the bridge made the room hold, whether it names someone new or lacks someone the room holds. An internal user whom Teams removed leaves the room with the next message of the chat, without waiting for the event of their removal.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the decision of 2026-12-13, "A group's portal room follows the chat's members, and removes an internal user the chat no longer holds", follows the events of Teams, and an event may be lost or come late: the person must not go on reading the room meanwhile. The message lists the chat's members already, so that this adds no call to Microsoft. What the follow remembers is what the listing asked, so that a member the room could not invite, join or take out is logged once and does not make each message follow the room again.
+- Limits: a listing that lagged behind a change would take a member just added out of the room until a later message brings them back: Microsoft documents no such lag. In a chat where nobody writes, a removal that no event tells waits for whatever else follows the room.
+- Scope: `src/modules/bridging/bot-rooms.ts`, `src/modules/bridging/portal-room.ts`, `test/bot-rooms.test.ts`, `test/group-members.test.ts`, `docs/architecture.md`.
