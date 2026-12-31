@@ -4565,3 +4565,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the two paths are public, and a request is read before anything proves it Graph's. Microsoft documents no size for a batch of change notifications (Change notifications through webhooks, updated 2026-04-22, and the changeNotificationCollection resource, updated 2026-04-07, read 2026-12-31): both bounds are the bridge's. An item the bridge could admit measures 234 bytes with ids of the lengths Graph uses, so that about 4,460 fit in a megabyte: the second bound cuts only what no subscription sent.
 - Limits: the bridge limits no rate of requests, which belongs in front of it.
 - Scope: `src/modules/inbox/endpoint.ts`, `test/notification-requests.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A member Teams removed leaves the portal room with the next message
+
+- Decision: a message relayed into a portal room makes the room follow the chat's members whenever the listing it reads differs from what the bridge made the room hold, whether it names someone new or lacks someone the room holds. An internal user whom Teams removed leaves the room with the next message of the chat, without waiting for the event of their removal.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the decision of 2026-12-13, "A group's portal room follows the chat's members, and removes an internal user the chat no longer holds", follows the events of Teams, and an event may be lost or come late: the person must not go on reading the room meanwhile. The message lists the chat's members already, so that this adds no call to Microsoft. What the follow remembers is what the listing asked, so that a member the room could not invite, join or take out is logged once and does not make each message follow the room again.
+- Limits: a listing that lagged behind a change would take a member just added out of the room until a later message brings them back: Microsoft documents no such lag. In a chat where nobody writes, a removal that no event tells waits for whatever else follows the room.
+- Scope: `src/modules/bridging/bot-rooms.ts`, `src/modules/bridging/portal-room.ts`, `test/bot-rooms.test.ts`, `test/group-members.test.ts`, `docs/architecture.md`.
