@@ -131,10 +131,10 @@ export function registerNotificationRoutes(
 			return { event: item.changeType, resource: item.resource, chatId, messageId };
 		},
 		// A chat message's correlation id starts with its notification.
-		makeStoredIds: ({ chatId, messageId }): LogIds =>
+		makeStoredIds: ({ event: changeType, chatId, messageId }): LogIds =>
 			typeof chatId === 'string' && typeof messageId === 'string'
-				? { messageId, correlationId: makeTeamsCorrelationId(chatId, messageId) }
-				: {},
+				? { changeType, messageId, correlationId: makeTeamsCorrelationId(chatId, messageId) }
+				: { changeType },
 		droppedMessage: 'notification dropped',
 		countDropped: (items, unread) => {
 			deps.metrics.notifications.inc({ outcome: 'rejected' }, items.length + unread);

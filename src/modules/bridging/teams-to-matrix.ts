@@ -337,7 +337,8 @@ export async function bridgeNotifiedMessage(
 	mayWait: MayWait,
 	isOutOfTime: IsOutOfTime
 ): Promise<Handling> {
-	const ids: LogIds = { linkId: notified.linkId, messageId: notified.messageId };
+	const { linkId, messageId, changeType } = notified;
+	const ids: LogIds = { linkId, messageId, changeType };
 	const isChange = notified.changeType === 'updated' || notified.changeType === 'deleted';
 	if (notified.changeType !== 'created' && !isChange) return makeHandled('unsupported', ids);
 	const mapped = await findMappedDirection(deps.database, notified.chatId, notified.messageId);
