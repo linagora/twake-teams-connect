@@ -121,7 +121,7 @@ The bridge, the notification service and the platform run on a Postgres that a p
   CREATE DATABASE teamsconnect OWNER teamsconnect;
   ```
 
-- **A direct connection**, never a pool in transaction mode: the services hold session-level advisory locks, which that mode never supports ([PgBouncer features](https://www.pgbouncer.org/features.html), read 2026-12-29).
+- **A direct connection**, never a pool nor a TCP proxy. The services hold session-level advisory locks, which a pool in transaction mode never supports ([PgBouncer features](https://www.pgbouncer.org/features.html), read 2026-12-29). Each connection also asks Postgres to end its session a minute and a half after its client is lost, so that a service that starts again on another machine finds these locks free: PgBouncer refuses a connection that brings such settings, unless `ignore_startup_parameters` names them ([PgBouncer config](https://www.pgbouncer.org/config.html), read 2026-12-31), and whatever stands between the two answers Postgres in the client's place.
 - **The number of connections**: the platform, each bridge and each replica of the notification service opens up to 28, and closes none that is idle before 30 to 60 minutes. On 2026-12-29, the development platform with its one bridge held seven, and a notification service two; on 2026-12-30, a bridge of 200 links under load held 29 at most, on the simulator. OVHcloud allows about 100 for 4 GB of the node's memory ([PostgreSQL capabilities](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_01_capabilities/guide.en-gb.md), read 2026-12-29).
 
 ## The notification service
