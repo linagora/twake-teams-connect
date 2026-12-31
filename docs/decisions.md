@@ -4669,3 +4669,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: each URL that waits is a row of one table and an entry of the list that the console reads. A bridge connects a tenant or a few, so that a hundred waiting URLs are not a need.
 - Limits: the platform counts the URLs before an ask, so that asks that come together pass the limit together, once. A screen that does not know the answer yet shows it as any refusal.
 - Scope: `src/platform/connections/ask.ts`, `src/platform/connections/store.ts`, `src/platform/console/organization-tenants-routes.ts`, `src/platform/console/tenant-changes.ts`, `docs/applications-api.md`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A tenant's name is kept as one line of what shows
+
+- Decision: the name of a tenant that Microsoft gives is kept as one line of what shows: whitespace and control characters, the line and paragraph separators included, become one space, the format characters are dropped but the joiners that scripts and emoji need, and the name stops at 256 characters.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the tenant's admin sets this name, and the bridge writes it in its notices, on a line beside the tenant's sign-in URL: the line must hold the name and nothing else.
+- Limits: Microsoft documents no maximum length nor set of characters for an organization's display name (Graph, `organization` resource type, updated 2024-11-21, read 2026-12-31): 256 characters is the maximum that it documents for a user's, and the choice is the platform's. A name that is nothing but what is not shown makes no tenant. A name kept before this change stays as it is until its tenant connects again.
+- Scope: `src/platform/connections/tenants.ts`, `test/platform-tenant-names.test.ts`, `docs/architecture.md`.
