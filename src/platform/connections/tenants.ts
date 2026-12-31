@@ -6,6 +6,7 @@ import {
 	type HeldTenants,
 	type Tenant
 } from '../../config.js';
+import { makeShownName } from '../../infra/shown-name.js';
 import type { BridgeRow } from '../bridges/store.js';
 import { hasHomeTenant, normalizeTenants } from '../bridges/tenants.js';
 import { WAITING_FOR_HOME_TENANT, type ConnectionRole } from '../schema.js';
@@ -18,38 +19,18 @@ export interface TenantOrganization {
 	readonly verifiedDomains: readonly string[];
 }
 
-// The most characters of a tenant's name that the platform keeps. Microsoft documents no maximum for
-// the organization's display name, and 256 for a user's, which this follows (Graph, `organization`
-// and `user` resource types, read 2026-12-31).
-export const MOST_TENANT_NAME_CHARACTERS = 256;
-
-// A tenant's name as one line of what shows. The tenant admin sets the display name, and the bridge
-// writes it in its notices, a line for each tenant beside its sign-in URL: a name that breaks the
-// line, or that holds characters which show nothing or reorder what is shown, would write lines of
-// its own there. Whitespace and control characters, the line and paragraph separators included,
-// become one space; the format characters (Unicode category Cf), among them the direction marks, the
-// zero-width characters and the tag characters, are dropped, but the joiners that scripts and emoji
-// need; and the name stops at the most characters, never inside one.
-function cleanTenantName(displayName: string): string {
-	const cleaned = displayName
-		.toWellFormed()
-		.replace(/(?![\u200C\u200D])\p{Cf}/gu, '')
-		.replace(/[\p{Cc}\p{Zs}\p{Zl}\p{Zp}]+/gu, ' ')
-		.trim();
-	return [...cleaned].slice(0, MOST_TENANT_NAME_CHARACTERS).join('').trim();
-}
-
-// The tenant an organization makes: its name is its display name, cleaned, and its email domains are
-// its verified domains, in lowercase, which a chat request matches a Teams colleague's address
-// against. A domain the bridge would not take as one is left out; null for an organization the bridge
-// would refuse, one without a name, an id of the right form, or a domain left.
+// The tenant an organization makes: its name is its display name, as one line of what shows, since
+// the tenant admin sets it and the bridge writes it beside the tenant's sign-in URL; and its email
+// domains are its verified domains, in lowercase, which a chat request matches a Teams colleague's
+// address against. A domain the bridge would not take as one is left out; null for an organization
+// the bridge would refuse, one without a name, an id of the right form, or a domain left.
 export function makeTenantOf(organization: TenantOrganization): Tenant | null {
 	const domains = organization.verifiedDomains
 		.map((domain) => domain.trim().toLowerCase())
 		.filter((domain) => emailDomain.safeParse(domain).success);
 	const made = tenantSchema.safeParse({
 		id: organization.id,
-		name: cleanTenantName(organization.displayName ?? ''),
+		name: makeShownName(organization.displayName ?? ''),
 		emailDomains: [...new Set(domains)]
 	});
 	return made.success ? made.data : null;

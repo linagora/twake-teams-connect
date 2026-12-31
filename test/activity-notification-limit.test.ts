@@ -107,11 +107,15 @@ describe('the activity notifications a Teams colleague gets in a minute', () => 
 			const restarted = await startReadyService(services(), homeserver(), settings);
 			await waitForOutcomes(restarted, 'sent', 2, { timeoutMs: TURN_WAIT_MS });
 
+			// The turns of two chats may come at the same moment, in one order or the other.
 			const received = await restarted.simulator.listActivityNotifications();
-			expect(received.map(({ request }) => request.templateParameters[0]?.value)).toEqual([
-				expect.stringContaining(latest.senderName),
-				expect.stringContaining(quiet.senderName)
-			]);
+			expect(received).toHaveLength(2);
+			expect(received.map(({ request }) => request.templateParameters[0]?.value)).toEqual(
+				expect.arrayContaining([
+					expect.stringContaining(latest.senderName),
+					expect.stringContaining(quiet.senderName)
+				])
+			);
 			const laterTimes = (await listAttemptsFor({ service: restarted }, busy)).map(({ at }) => at);
 			const waits = laterTimes.map((at, index) => at - (firstTimes[index] ?? at));
 			expect(waits).toHaveLength(2);

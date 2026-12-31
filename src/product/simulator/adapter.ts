@@ -1,4 +1,5 @@
 import { isCertificateClient, type ConfidentialClient } from '../../config.js';
+import { makeShownName } from '../../infra/shown-name.js';
 import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import { makeClientAssertion } from '../client-assertion.js';
 import {
@@ -668,13 +669,13 @@ function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<Chat
 		ok: true,
 		value: {
 			chatType: chat.chatType,
-			topic: chat.topic,
+			topic: makeShownName(chat.topic ?? '') || null,
 			// The runs listed a member as an owner and a guest account as a guest (feasibility study,
 			// §8.4, E5, and §8.5, I5): the role each member took when they joined the chat.
 			members: members.map((user) => ({
 				tenantId: user.tenantId,
 				teamsUserId: user.id,
-				displayName: user.displayName,
+				displayName: makeShownName(user.displayName),
 				email: user.email,
 				roles: [chat.guestIds.includes(user.id) ? 'guest' : 'owner']
 			}))

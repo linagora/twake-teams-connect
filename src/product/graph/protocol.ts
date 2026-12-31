@@ -1,6 +1,7 @@
 import { Parser } from 'htmlparser2';
 
 import { escapeHtml } from '../../infra/html.js';
+import { makeShownName } from '../../infra/shown-name.js';
 import {
 	CHANGE_TYPES,
 	isSameTeamsUser,
@@ -105,7 +106,8 @@ export interface MessageAttachment {
 
 // The files a message attaches: its attachments of contentType reference, each with the URL of the
 // file (port.ts, MessageFile). Attachments that name one URL name one file, which is read and
-// uploaded once: the first of them stands for it.
+// uploaded once: the first of them stands for it. A file's name is one line of what shows, or the
+// attachment's id when it shows nothing.
 export function getAttachedFiles(attachments: readonly MessageAttachment[]): MessageFile[] {
 	const locations = new Set<string>();
 	return attachments.flatMap(({ id, contentType, contentUrl, name }) => {
@@ -114,7 +116,7 @@ export function getAttachedFiles(attachments: readonly MessageAttachment[]): Mes
 		}
 		if (locations.has(contentUrl)) return [];
 		locations.add(contentUrl);
-		return [{ id, name, location: contentUrl }];
+		return [{ id, name: makeShownName(name) || id, location: contentUrl }];
 	});
 }
 
