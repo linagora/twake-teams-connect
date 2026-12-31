@@ -463,9 +463,26 @@ export async function saveLanguage(
 	id: string,
 	language: Language
 ): Promise<BridgeRow | null> {
+	return saveSetting(database, id, { language });
+}
+
+// The same for whether the bridge sends files as file URLs.
+export async function saveFileUrlsEnabled(
+	database: DatabaseHandle,
+	id: string,
+	fileUrlsEnabled: boolean
+): Promise<BridgeRow | null> {
+	return saveSetting(database, id, { fileUrlsEnabled });
+}
+
+async function saveSetting(
+	database: DatabaseHandle,
+	id: string,
+	setting: Partial<Pick<BridgeRow, 'language' | 'fileUrlsEnabled'>>
+): Promise<BridgeRow | null> {
 	const [saved] = await database.db
 		.update(bridges)
-		.set({ language, updatedAt: new Date() })
+		.set({ ...setting, updatedAt: new Date() })
 		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
 		.returning();
 	return saved ?? null;

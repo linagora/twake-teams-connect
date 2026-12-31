@@ -1,0 +1,1 @@
+ALTER TABLE "platform"."bridges" ADD COLUMN "file_urls_enabled" boolean DEFAULT true NOT NULL;

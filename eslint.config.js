@@ -38,6 +38,11 @@ const UNAUTHORED_CHANGES = [
 		message: 'Use changeLanguageAs, which records the change with its author.'
 	},
 	{
+		regex: String.raw`(^|/)bridges/file-urls(\.js)?$`,
+		importNames: ['changeFileUrls'],
+		message: 'Use changeFileUrlsAs, which records the change with its author.'
+	},
+	{
 		regex: String.raw`(^|/)bridges/homeserver-address(\.js)?$`,
 		importNames: ['changeHomeserverUrl'],
 		message: 'Use changeHomeserverUrlAs, which records the change with its author.'

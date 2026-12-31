@@ -13,6 +13,8 @@ export interface BridgeSummary {
 	readonly twakeChatUrl: string;
 	// The bridge's language, which its bridge bot and its portal rooms' topics follow.
 	readonly language: Language;
+	// Whether a platform admin left the bridge its file URLs.
+	readonly fileUrlsEnabled: boolean;
 	readonly state: BridgeViewState;
 	readonly failedStep: string | null;
 	readonly running: boolean;
@@ -35,6 +37,7 @@ export async function summarizeBridge(
 		homeserverUrl: bridge.homeserverUrl,
 		twakeChatUrl: bridge.twakeChatUrl,
 		language: bridge.language,
+		fileUrlsEnabled: bridge.fileUrlsEnabled,
 		state: computeBridgeState(bridge.state, status),
 		failedStep: bridge.failedStep,
 		running: status.running,

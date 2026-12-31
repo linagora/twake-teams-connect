@@ -15,6 +15,7 @@ export interface PlatformBridge {
 	readonly homeserverUrl: string;
 	readonly twakeChatUrl: string;
 	readonly language: Language;
+	readonly fileUrlsEnabled: boolean;
 	readonly tenants: unknown;
 	readonly allowlist: unknown;
 }
@@ -55,6 +56,9 @@ export function makeBridgeSettings(
 		HOMESERVER_NAME: bridge.serverName,
 		TWAKE_CHAT_URL: bridge.twakeChatUrl,
 		BRIDGE_LANGUAGE: bridge.language,
+		// Only what turns them off: a platform whose own setting turns them off for every bridge keeps
+		// them off for this one.
+		...(bridge.fileUrlsEnabled ? {} : { FILE_URLS_ENABLED: 'false' }),
 		// The homeserver of a bridge the platform runs is Twake Chat's: its server keeps each person's
 		// language.
 		PERSON_LANGUAGES_FROM_TWAKE_CHAT: 'true',

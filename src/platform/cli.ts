@@ -24,6 +24,9 @@ const USAGE = [
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
 	'       platform bridges set-language <bridge id>',
 	"                               --language <the bridge bot's: de, en, es, fr, it, ru or vi>",
+	'       platform bridges set-file-urls <bridge id> --enabled <true|false>',
+	'                               (whether a file sent from Twake Chat reaches Teams as an address',
+	'                               that opens for whoever has it, or not at all)',
 	'       platform bridges set-homeserver-url <bridge id> --homeserver-url <url>',
 	"                               (the bridge's process starts again at that address, links kept)",
 	'       platform bridges follow-homeserver-pattern <bridge id>',
@@ -193,6 +196,15 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 		const language = readOptions(options, ['language']).get('language');
 		if (language === undefined) throw new CommandLineError('');
 		return { method: 'PUT', path: `${bridgePath}/language`, body: { language } };
+	}
+	if (command === 'set-file-urls') {
+		const enabled = readOptions(options, ['enabled']).get('enabled');
+		if (enabled !== 'true' && enabled !== 'false') throw new CommandLineError('');
+		return {
+			method: 'PUT',
+			path: `${bridgePath}/file-urls`,
+			body: { enabled: enabled === 'true' }
+		};
 	}
 	if (command === 'set-homeserver-url') {
 		const homeserverUrl = readOptions(options, ['homeserver-url']).get('homeserver-url');
