@@ -1,14 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { writeSync } from 'node:fs';
-import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { summarizeError } from '../../infra/errors.js';
 import { PORT_IN_USE_EXIT_CODE } from '../../infra/exit-codes.js';
-import type { Logger } from '../../infra/logger.js';
+import { BRIDGE_SERVICE_NAME, makeLineWriter, type Logger } from '../../infra/logger.js';
 import { computeBackoffMs } from '../../infra/worker.js';
 import type { PlatformMetrics } from '../metrics.js';
 import { makeBridgeLocks } from './locks.js';
+import { LONGEST_LINE_BYTES, readLines } from './output-lines.js';
 import { makeBridgePortPool, type BridgePorts, type PortRange } from './ports.js';
 import { isProbePassing } from './probes.js';
 
@@ -396,23 +395,40 @@ function waitForEnd(bridgeId: string, child: ChildProcess, logger: Logger): Prom
 	});
 }
 
+const writeOutputLine = makeLineWriter('stdout');
+const writeErrorLine = makeLineWriter('stderr');
+
 // A bridge writes its log lines on its standard output, carrying ids only: each reaches the
-// platform's with the bridge's id. A line that is not a log line stays out of the platform's,
-// which a warning says without its text. Its standard error, where Node writes what ends a process
-// abruptly, goes to the platform's as it came, after the bridge's id, so that a crash's trace
-// names its bridge.
+// platform's with the bridge's id as `bridge` and the bridge's name as `service`, whatever the
+// line says of them, so that no line passes for the platform's. A line that is not a log line
+// stays out of the platform's, which a warning says without its text, and so does a line longer
+// than LONGEST_LINE_BYTES, of which the platform holds nothing. Its standard error, where Node
+// writes what ends a process abruptly, goes to the platform's as it came, after the bridge's id,
+// so that a crash's trace names its bridge.
 function forwardOutput(bridgeId: string, child: ChildProcess, logger: Logger): void {
+	const warnOfLongLine = (): void => {
+		logger.warn({ bridge: bridgeId }, 'bridge wrote a line longer than the platform keeps');
+	};
 	if (child.stdout !== null) {
-		createInterface({ input: child.stdout }).on('line', (line) => {
-			const parsed = parseLogLine(line);
-			if (parsed === null)
-				logger.warn({ bridge: bridgeId }, 'bridge wrote a line that is no log line');
-			else writeSync(process.stdout.fd, `${JSON.stringify({ ...parsed, bridge: bridgeId })}\n`);
+		readLines(child.stdout, LONGEST_LINE_BYTES, {
+			onLine: (line) => {
+				const parsed = parseLogLine(line);
+				if (parsed === null) {
+					logger.warn({ bridge: bridgeId }, 'bridge wrote a line that is no log line');
+				} else {
+					const forwarded = { ...parsed, service: BRIDGE_SERVICE_NAME, bridge: bridgeId };
+					writeOutputLine(`${JSON.stringify(forwarded)}\n`);
+				}
+			},
+			onLongLine: warnOfLongLine
 		});
 	}
 	if (child.stderr !== null) {
-		createInterface({ input: child.stderr }).on('line', (line) => {
-			writeSync(process.stderr.fd, `[bridge ${bridgeId}] ${line}\n`);
+		readLines(child.stderr, LONGEST_LINE_BYTES, {
+			onLine: (line) => {
+				writeErrorLine(`[bridge ${bridgeId}] ${line}\n`);
+			},
+			onLongLine: warnOfLongLine
 		});
 	}
 }

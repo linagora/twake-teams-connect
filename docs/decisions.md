@@ -4605,3 +4605,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the platform's filter and the bridge's router then read one path the same way, and a bridge's own callback is reached only through the platform's, which finds the bridge by the state.
 - Limits: a build whose bridges made tokens of another form would change the filter with them, which one image holds.
 - Scope: `src/platform/proxy.ts`, `test/platform-public-proxy.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] What a bridge writes to its output costs the platform a bounded amount
+
+- Decision: the platform reads a line of a bridge's output, standard output or error, up to 64 KiB, and drops a longer one as it comes in, which one warning names by the bridge alone. It writes each line of a bridge to its own output whole, as its logger does, and sets `service` to `twake-teams-connect` and `bridge` to the bridge's id on it, whatever the line says of them.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the platform's one process reads every bridge's output and writes it as its own. What a bridge writes there must cost the others a bounded amount of memory and time, and must not pass for a line of the platform's or of another bridge.
+- Limits: the number of short lines has no bound: the platform writes them as fast as its output takes them.
+- Scope: `src/platform/bridges/output-lines.ts`, `src/platform/bridges/processes.ts`, `src/infra/logger.ts`, `docs/architecture.md`.

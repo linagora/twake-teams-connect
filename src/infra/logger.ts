@@ -24,6 +24,17 @@ export async function withLogContext<T>(context: LogContext, work: () => Promise
 	return logContext.run(context, work);
 }
 
+// Writes whole lines on the process's standard output or error, as the logger does: synchronously,
+// and once more when the pipe is full, where `writeSync` alone keeps the part of a line that fits
+// and throws EAGAIN on the next one. The destination opens when the first line comes.
+export function makeLineWriter(stream: 'stdout' | 'stderr'): (line: string) => void {
+	let destination: ReturnType<typeof pino.destination> | null = null;
+	return (line) => {
+		destination ??= pino.destination({ dest: process[stream].fd, sync: true });
+		destination.write(line);
+	};
+}
+
 // Lines carry ids only (room, event, transaction, outbox entry, correlation), never a body, a
 // token, an email or a Matrix user id. Writes are synchronous so that the last lines survive an
 // exit.
