@@ -4613,3 +4613,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the platform's one process reads every bridge's output and writes it as its own. What a bridge writes there must cost the others a bounded amount of memory and time, and must not pass for a line of the platform's or of another bridge.
 - Limits: the number of short lines has no bound: the platform writes them as fast as its output takes them.
 - Scope: `src/platform/bridges/output-lines.ts`, `src/platform/bridges/processes.ts`, `src/infra/logger.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A bridge's metrics are read up to 4 MiB, and tell of that bridge alone
+
+- Decision: the platform reads a bridge's metrics up to 4 MiB, and gives none of a page that is longer, as for a bridge that does not answer, which its `metrics` check then says. It keeps from a page only the samples it reads whole, each with the bridge's id as its one label `bridge`, whatever the bridge wrote of that label, and it describes each metric once, as the first to describe it does, the platform's own first. The names under `teams_connect_platform_` stay the platform's.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the platform gives its own metrics and every bridge's in one page. What a bridge writes there must not change what the page says of the platform or of another bridge, nor make it a page that the text format does not allow, and a page of no end must not fill the platform's memory.
+- Limits: a page of 4 MiB costs the platform that much memory at each scrape, for each bridge.
+- Scope: `src/platform/bridges/metrics.ts`, `src/platform/bridges/metric-samples.ts`, `docs/architecture.md`.
