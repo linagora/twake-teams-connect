@@ -122,7 +122,7 @@ The bridge, the notification service and the platform run on a Postgres that a p
   ```
 
 - **A direct connection**, never a pool nor a TCP proxy. The services hold session-level advisory locks, which a pool in transaction mode never supports ([PgBouncer features](https://www.pgbouncer.org/features.html), read 2026-12-29). Each connection also asks Postgres to end its session a minute and a half after its client is lost, so that a service that starts again on another machine finds these locks free: PgBouncer refuses a connection that brings such settings, unless `ignore_startup_parameters` names them ([PgBouncer config](https://www.pgbouncer.org/config.html), read 2026-12-31), and whatever stands between the two answers Postgres in the client's place.
-- **The number of connections**: the platform, each bridge and each replica of the notification service opens up to 28, and closes none that is idle before 30 to 60 minutes. On 2026-12-29, the development platform with its one bridge held seven, and a notification service two; on 2026-12-30, a bridge of 200 links under load held 29 at most, on the simulator. OVHcloud allows about 100 for 4 GB of the node's memory ([PostgreSQL capabilities](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_01_capabilities/guide.en-gb.md), read 2026-12-29).
+- **The number of connections**: the platform, each bridge and each replica of the notification service opens up to 28, and closes none that is idle before 30 to 60 minutes. On 2026-12-29, the development platform with its one bridge held seven, and a notification service two; on 2026-12-30, a bridge of 200 links under load held 29 at most, on the simulator. OVHcloud allows about 100 for 4 GB of the node's memory ([PostgreSQL capabilities](https://github.com/ovh/docs/blob/develop/pages/public_cloud/public_cloud_databases/postgresql_01_capabilities/guide.en-gb.md), read 2026-12-29). The platform makes each bridge's role with `CONNECTION LIMIT 32`, the 28 of the bridge's pool and 4 for its own reads of the bridge's database, and takes `CONNECT` from `PUBLIC` on the bridge's database, which it does again at each start of the bridge: a bridge made before gets both at its next start, or at the platform's. A server that runs the platform and its bridges needs `max_connections` for 28 for the platform, up to 32 for each bridge and 28 for each replica of the notification service, with what the provider keeps for its own roles, and a bridge that fills its 32 cannot take the others' connections.
 
 ## The notification service
 
@@ -237,7 +237,14 @@ The Teams app that LINAGORA publishes in the Teams Store opens one address for e
 
 The chart runs the platform, which runs the bridge of each Twake Workplace B2B organization as a process of its own ([ADR 0009](adr/0009-run-each-sponsors-bridge-as-a-process-of-the-platform.md), [architecture.md](architecture.md#the-platform)), when `platform.enabled` is true and both `bridge.enabled` and `notificationService.enabled` are false: the platform runs the bridges itself, and the chart then renders nothing of the bridge's or the notification service's. It runs one platform at a time, replaced rather than doubled at an upgrade, from the same image, by its own command, as non-root, on a read-only root filesystem, and its bridges always with the Graph adapter. The image needs its pull secret as for the bridge (step 1 above); the platform creates each bridge's database, registrations and tokens itself, which the bridge's other steps do by hand.
 
-1. **A database** of the platform's own. Its tables keep to the schema `platform`, and it migrates them when it starts, under a lock.
+1. **A database** of the platform's own. Its tables keep to the schema `platform`, and it migrates them when it starts, under a lock. Postgres lets every role connect to a database until `CONNECT` is taken from `PUBLIC`, which each bridge's role would then do to this one. The platform does that for the bridges' databases, which it makes. For this one, whoever makes it runs, as its owner, with its name and its role in place of `teamsconnect`:
+
+   ```sql
+   REVOKE CONNECT ON DATABASE teamsconnect FROM PUBLIC;
+   GRANT CONNECT ON DATABASE teamsconnect TO teamsconnect;
+   ```
+
+   The same two statements fit any other database of that server that a bridge's role has no business in, such as the notification service's.
 2. **A role that creates the bridges' databases**, with `CREATEROLE` and `CREATEDB`: the platform creates a role and a database `teamsconnect_<id>` for each bridge with it, on that role's server, which each bridge then connects to ([architecture.md](architecture.md#the-platform)). The role need not be a superuser, and [a managed Postgres](#a-managed-postgres) has one like it.
 3. **Its secrets**, in a Secret of its own, whose name goes in `platform.existingSecret`, or under `platform.secretEnv`, as for the bridge's.
 
@@ -457,6 +464,8 @@ If something stops:
 - **A person whose sign-in is refused** used an account of another tenant, or one whose address is not the one of their allowlist entry. The page tells which ([admin guide](admin-guide/en/README.md#what-an-internal-user-sees)), and the organization admin corrects a wrong address in Twake Pro.
 
 To give up, `bridges delete <bridge id>` ends the links, tells the people in Twake Chat, takes the bridge off the organization's Synapse, which starts again, and erases the bridge's database. It cannot be undone. A bridge that was never registered asks the control plane nothing. One that may be registered needs it: while the organization is suspended or its last deployment did not succeed, the command stops at `registrations` with the control plane's reason, and says what to do, which is to unsuspend the organization or have its deployment repaired, then run the command again, which goes on from there. The people keep their rooms with their history, and the app and the guest accounts stay in the tenants until their admins remove them.
+
+The platform reads the bridge's database as the bridge's role, which owns it, and Postgres cancels a statement of that read after 30 seconds, and a wait for a lock after 10. A deletion that fails at its step `links` with `Failed with the code 57014` or `55P03` found a database that does not answer in time. Drop it, `DROP DATABASE "teamsconnect_<bridge id>" WITH (FORCE);`, and run `bridges delete <bridge id>` again, which then ends. The periods of the links that the platform copied stay, and the deletion ends the open ones; those made since the last copy, which `PLATFORM_LINK_PERIODS_COPY_SECONDS` sets, an hour by default, are lost with the database.
 
 ## The end of a contract
 

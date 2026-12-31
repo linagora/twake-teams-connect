@@ -204,7 +204,8 @@ async function start(config: PlatformConfig, logger: Logger): Promise<void> {
 					logger,
 					platform,
 					workplaceDirectory
-				})
+				}),
+		{ simulatesTeams: config.bridgeSettings['TEAMS_ADAPTER'] === 'simulator' }
 	);
 	registerConnectionRoutes(publicServer, connectionDeps);
 	await publicServer.listen({ host: config.httpHost, port: config.publicPort });

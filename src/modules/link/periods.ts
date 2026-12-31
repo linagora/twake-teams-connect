@@ -1,4 +1,4 @@
-import { and, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, gt, inArray, isNull, sql } from 'drizzle-orm';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../infra/db.js';
 import { linkPeriods } from './schema.js';
@@ -45,14 +45,27 @@ export async function closeLinkPeriods(
 		.where(and(inArray(linkPeriods.linkId, [...linkIds]), isNull(linkPeriods.endedAt)));
 }
 
-export async function fetchLinkPeriods(database: DatabaseHandle): Promise<LinkPeriod[]> {
+// A Matrix user id is 255 bytes at most (the Matrix specification, read 2026-12-31): the platform,
+// which reads the periods from a database that another process owns, takes no more of it.
+const MOST_MATRIX_USER_ID_CHARACTERS = 255;
+
+// A page of the periods in the order of their ids, the first `size` after the id given, or from the
+// first where none is: the platform copies them page by page.
+export async function fetchLinkPeriodsPage(
+	database: DatabaseHandle,
+	after: string | null,
+	size: number
+): Promise<LinkPeriod[]> {
 	return database.db
 		.select({
 			id: linkPeriods.id,
-			matrixUserId: linkPeriods.matrixUserId,
+			matrixUserId: sql<string>`left(${linkPeriods.matrixUserId}, ${MOST_MATRIX_USER_ID_CHARACTERS})`,
 			tenantId: linkPeriods.tenantId,
 			startedAt: linkPeriods.startedAt,
 			endedAt: linkPeriods.endedAt
 		})
-		.from(linkPeriods);
+		.from(linkPeriods)
+		.where(after === null ? undefined : gt(linkPeriods.id, after))
+		.orderBy(asc(linkPeriods.id))
+		.limit(size);
 }

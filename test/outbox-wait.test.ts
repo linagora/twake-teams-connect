@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { waitUntilNoneLeft, type WaitClock } from '../src/platform/bridges/outbox-wait.js';
+import {
+	MOST_WAIT_MS,
+	waitUntilNoneLeft,
+	type WaitClock
+} from '../src/platform/bridges/outbox-wait.js';
 
 const WAIT = { stallMs: 250, pollMs: 100 };
 
@@ -67,5 +71,30 @@ describe('the wait for the bridge calls to the homeserver', () => {
 		const scene = makeScene([9, 9, 9, 8, 8, 8, 7, 7, 7, 0]);
 
 		expect(await waitUntilNoneLeft(scene.countLeft, WAIT, scene.clock)).toBe(true);
+	});
+
+	// A database that gives a lower count at each look, as one whose own views make the counts do.
+	describe('whatever counts the bridge’s database gives', () => {
+		const makeAlwaysLower = (): (() => Promise<number>) => {
+			let looked = 0;
+			return () => Promise.resolve(1_000_000_000 - (looked += 1));
+		};
+
+		it('gives up once it waited the most that it waits', async () => {
+			const scene = makeScene([0]);
+
+			expect(
+				await waitUntilNoneLeft(makeAlwaysLower(), { ...WAIT, mostMs: 1_000 }, scene.clock)
+			).toBe(false);
+			expect(scene.elapsedMs()).toBe(1_000);
+		});
+
+		it('waits for hours by default, for a bridge with many rooms', async () => {
+			const scene = makeScene([0]);
+
+			expect(await waitUntilNoneLeft(makeAlwaysLower(), WAIT, scene.clock)).toBe(false);
+			expect(scene.elapsedMs()).toBe(MOST_WAIT_MS);
+			expect(MOST_WAIT_MS).toBeGreaterThanOrEqual(3_600_000);
+		});
 	});
 });

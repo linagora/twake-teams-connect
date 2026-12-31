@@ -1,7 +1,7 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import postgres from 'postgres';
 
-import { connectDatabase, type DatabaseHandle } from '../../infra/db.js';
+import { connectDatabase, POOL_CONNECTIONS, type DatabaseHandle } from '../../infra/db.js';
 import type { BridgeRunnerDeps } from './creation.js';
 import { openSecrets } from './secrets.js';
 import type { BridgeRow } from './store.js';
@@ -16,12 +16,27 @@ export function makeBridgeDatabaseName(bridgeId: string): string {
 	return `teamsconnect_${bridgeId}`;
 }
 
+// What the platform's reads of a bridge's database cost, whatever the database holds: a few
+// connections, and a time for a statement and for a lock, which Postgres enforces. The bridge's
+// role owns its database, and its views, functions and settings are the bridge's to make: only
+// what the platform asks for in the connection itself binds it.
+const READ_CONNECTIONS = 4;
+const READ_STATEMENT_TIMEOUT_MS = 30_000;
+const READ_LOCK_TIMEOUT_MS = 10_000;
+
+// The connections that a bridge's role may hold on the server at once: the pool of the bridge, and
+// the platform's reads of its database. A bridge that fills them is refused its next connection,
+// and takes none from the platform, the other bridges or the notification service.
+const BRIDGE_CONNECTION_LIMIT = POOL_CONNECTIONS + READ_CONNECTIONS;
+
 // Creates the bridge's role and database, or finds them, and gives the URL the bridge connects
 // with: the admin's server and options, the bridge's role and database. The admin role, which has
 // CREATEROLE and CREATEDB, joins the new role so that it may make it the database's owner, which
 // Postgres 16 asks of a role that is not a superuser. The role's password goes to Postgres as a
 // SCRAM verifier, which Postgres keeps as it is: a statement that fails, which Postgres logs,
-// holds no password.
+// holds no password. The role holds a number of connections, and no other role connects to the
+// database, which Postgres lets every role do until `CONNECT` is taken from `PUBLIC`: the step
+// runs at each start of the bridge, so that a bridge made before has both from its next start.
 export async function ensureBridgeDatabase(
 	adminUrl: string,
 	bridgeId: string,
@@ -34,13 +49,14 @@ export async function ensureBridgeDatabase(
 		const roleStatement = role === undefined ? 'create role' : 'alter role';
 		const verifier = makeScramVerifier(password);
 		await sql.unsafe(
-			`${roleStatement} ${quoteIdentifier(name)} with login password ${quoteLiteral(verifier)}`
+			`${roleStatement} ${quoteIdentifier(name)} with login connection limit ${String(BRIDGE_CONNECTION_LIMIT)} password ${quoteLiteral(verifier)}`
 		);
 		await sql.unsafe(`grant ${quoteIdentifier(name)} to current_user`);
 		const [database] = await sql`select 1 from pg_database where datname = ${name}`;
 		if (database === undefined) {
 			await sql.unsafe(`create database ${quoteIdentifier(name)} owner ${quoteIdentifier(name)}`);
 		}
+		await sql.unsafe(`revoke connect on database ${quoteIdentifier(name)} from public`);
 	} finally {
 		await sql.end({ timeout: 5 });
 	}
@@ -79,7 +95,12 @@ export async function withBridgeDatabase<T>(
 ): Promise<T> {
 	const { databasePassword } = openSecrets(deps, bridge);
 	const database = connectDatabase(
-		makeBridgeDatabaseUrl(deps.config.databaseAdminUrl, bridge.id, databasePassword)
+		makeBridgeDatabaseUrl(deps.config.databaseAdminUrl, bridge.id, databasePassword),
+		{
+			max: READ_CONNECTIONS,
+			statementTimeoutMs: READ_STATEMENT_TIMEOUT_MS,
+			lockTimeoutMs: READ_LOCK_TIMEOUT_MS
+		}
 	);
 	try {
 		return await work(database);

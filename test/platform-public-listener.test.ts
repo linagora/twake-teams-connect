@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -32,6 +33,9 @@ import { waitForValue } from './harness/wait.js';
 
 // Time for a message to reach the other organization, had the platform sent it there.
 const SETTLING_MS = 3_000;
+
+// A sign-in URL's token as a bridge makes them, which none of its URLs holds.
+const UNKNOWN_SIGN_IN_TOKEN = randomBytes(32).toString('base64url');
 
 // The titles of the platform's own pages: the sign-in callback of a state that matches no bridge,
 // and of a bridge that does not run, in each language of the pages.
@@ -148,10 +152,12 @@ describe("the platform's public listener", () => {
 			[
 				`/bridges/${north.bridge.id}/signin/%2e%2e/_matrix/app/v1/ping`,
 				`/bridges/${north.bridge.id}//[`,
-				`/bridges/${north.bridge.id}//a:b/x`
+				`/bridges/${north.bridge.id}//a:b/x`,
+				// The bridge's own callback, spelled as its router reads it.
+				`/bridges/${north.bridge.id}/signin/%63allback?state=anything&code=anything`
 			].map((path) => sendRawGet(platform.publicUrl, path))
 		);
-		const signInPage = await visit(`${bridgeUrl}/signin/no-such-token`);
+		const signInPage = await visit(`${bridgeUrl}/signin/${UNKNOWN_SIGN_IN_TOKEN}`);
 		const filePage = await visit(`${bridgeUrl}/files/no-such-secret`);
 		const unknownCallback = await visit(
 			`${platform.publicUrl}/signin/callback?state=anything&code=anything`
@@ -161,7 +167,7 @@ describe("the platform's public listener", () => {
 		);
 
 		expect(statuses).toEqual([404, 404, 404, 404, 404, 404, 404]);
-		expect(raw).toEqual([404, 404, 404]);
+		expect(raw).toEqual([404, 404, 404, 404]);
 		// The bridge's own pages, which the public listener forwarded.
 		expect(signInPage.status).toBe(404);
 		expect(signInPage.html).toContain('Adresse de connexion inconnue');
@@ -176,7 +182,7 @@ describe("the platform's public listener", () => {
 	it("answers a browser that reaches no bridge in the language it prefers among the seven, and forwards a bridge's page in it", async () => {
 		const unknownCallback = `${platform.publicUrl}/signin/callback?state=anything&code=anything`;
 		const stoppedCallback = `${platform.publicUrl}/signin/callback?state=0123456789ab.anything&code=anything`;
-		const bridgeSignIn = `${platform.publicUrl}/bridges/${north.bridge.id}/signin/no-such-token`;
+		const bridgeSignIn = `${platform.publicUrl}/bridges/${north.bridge.id}/signin/${UNKNOWN_SIGN_IN_TOKEN}`;
 
 		const answers = await Promise.all(
 			LANGUAGE_CHOICES.map(async ([acceptLanguage, language]) => {
@@ -208,19 +214,25 @@ describe("the platform's public listener", () => {
 		}
 	});
 
-	it('shows its own pages and those of a bridge that it forwards with one stylesheet, at the width of the screen, under a policy that lets a browser use nothing else', async () => {
+	it('shows its own pages and those of a bridge that it forwards with one stylesheet, at the width of the screen, under a policy that lets a browser use nothing else, the bridge’s in a sandbox of its own', async () => {
 		const bridgeUrl = `${platform.publicUrl}/bridges/${north.bridge.id}`;
 		const own = await visit(`${platform.publicUrl}/signin/callback?state=anything&code=anything`);
 		const stopped = await visit(
 			`${platform.publicUrl}/signin/callback?state=0123456789ab.anything&code=anything`
 		);
-		const signIn = await visit(`${bridgeUrl}/signin/no-such-token`);
+		const signIn = await visit(`${bridgeUrl}/signin/${UNKNOWN_SIGN_IN_TOKEN}`);
 		const file = await visit(`${bridgeUrl}/files/no-such-secret`);
 
-		for (const { html, headers } of [own, stopped, signIn, file]) {
+		for (const { html } of [own, stopped, signIn, file]) {
 			expect(html).toContain(VIEWPORT_ELEMENT);
 			expect(readStylesheet(html)).toBe(readStylesheet(own.html));
+		}
+		for (const { html, headers } of [own, stopped]) {
 			expect(headers.get('content-security-policy')).toBe(makePagePolicy(html));
+		}
+		for (const { html, headers } of [signIn, file]) {
+			expect(headers.get('content-security-policy')).toBe(`sandbox; ${makePagePolicy(html)}`);
+			expect(headers.getSetCookie()).toEqual([]);
 		}
 	});
 

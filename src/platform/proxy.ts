@@ -6,6 +6,7 @@ import { CATALOGUES } from '../i18n/catalogue.js';
 import type { Language } from '../i18n/languages.js';
 import type { Logger } from '../infra/logger.js';
 import { makePage, readLanguage, sendPage, type Page } from '../infra/pages.js';
+import { makeBrowserAnswerShaper, relayAnswer, type ShapeAnswer } from './bridge-answers.js';
 import type { BridgeProcesses } from './bridges/processes.js';
 import { findStateBridgeId } from './bridges/sign-ins.js';
 import type { ConsoleRoutes } from './console/index.js';
@@ -13,9 +14,11 @@ import type { ConsoleRoutes } from './console/index.js';
 // A bridge's public paths, under its public address: its sign-in URLs, its file URLs, and Graph's
 // change notifications and lifecycle events. Its own sign-in callback is not one of them, since
 // the platform serves one for every bridge; the homeserver's transactions, the probes and the
-// metrics stay on the internal listener.
+// metrics stay on the internal listener. A sign-in URL holds a token of 256 random bits, as 43
+// characters of base64url (makeRandomToken): asking for exactly that leaves out any other name,
+// the callback's too under an encoding that the bridge's router reads as its name.
 const PUBLIC_PATHS = [
-	/^\/signin\/(?!callback$)[^/]+$/,
+	/^\/signin\/[A-Za-z0-9_-]{43}$/,
 	/^\/files(\/|$)/,
 	/^\/graph\/(notifications|lifecycle)$/
 ];
@@ -46,21 +49,29 @@ export function registerBridgeProxy(app: FastifyInstance, processes: BridgeProce
 			}
 			const [pathname] = target.path.split('?');
 			const port = pathname === '/metrics' ? bridge.ports.metrics : bridge.ports.http;
-			forward(request, reply, port, target.path);
+			forward(request, reply, port, target.path, relayAnswer);
 		});
 	});
+}
+
+export interface PublicRoutesOptions {
+	// Whether the bridges play Teams with the simulator, whose sign-in page a browser reaches on
+	// loopback.
+	readonly simulatesTeams: boolean;
 }
 
 // The public listener: each bridge's public paths under /bridges/<id>/, with the prefix taken away,
 // and one sign-in callback for every bridge, which goes on to the bridge whose id starts its state,
 // and the console under /console, when the platform runs it. Anything else is not found. A browser
 // that reaches a bridge that does not run, as while it starts again, gets a page that asks to come
-// back.
+// back. What a bridge answers goes to the browser as the platform shapes it (bridge-answers.ts):
+// the bridge's pages share the origin of the console.
 export function registerPublicRoutes(
 	app: FastifyInstance,
 	processes: BridgeProcesses,
 	logger: Logger,
-	consoleRoutes: ConsoleRoutes | null
+	consoleRoutes: ConsoleRoutes | null,
+	options: PublicRoutesOptions
 ): void {
 	consoleRoutes?.register(app);
 	void app.register(async (scope) => {
@@ -74,7 +85,13 @@ export function registerPublicRoutes(
 					? sendPage(reply, describeBridgeUnavailable(readLanguage(request)))
 					: reply.code(503).send({ error: 'bridge not running' });
 			}
-			forward(request, reply, bridge.ports.http, target.path);
+			forward(
+				request,
+				reply,
+				bridge.ports.http,
+				target.path,
+				makeBrowserAnswerShaper(bridge.ports, options.simulatesTeams)
+			);
 		});
 		scope.get('/signin/callback', async (request, reply) => {
 			const query = new URL(request.url, 'http://platform').search;
@@ -91,7 +108,13 @@ export function registerPublicRoutes(
 				);
 				return sendPage(reply, describeBridgeUnavailable(readLanguage(request)));
 			}
-			forward(request, reply, bridge.ports.http, `/signin/callback${query}`);
+			forward(
+				request,
+				reply,
+				bridge.ports.http,
+				`/signin/callback${query}`,
+				makeBrowserAnswerShaper(bridge.ports, options.simulatesTeams)
+			);
 		});
 	});
 }
@@ -133,8 +156,15 @@ function passBodiesOn(scope: FastifyInstance): void {
 	});
 }
 
-// Forwards the request to a port of a bridge, on loopback.
-function forward(request: FastifyRequest, reply: FastifyReply, port: number, path: string): void {
+// Forwards the request to a port of a bridge, on loopback, and gives the client the answer that
+// `shapeAnswer` makes of the bridge's.
+function forward(
+	request: FastifyRequest,
+	reply: FastifyReply,
+	port: number,
+	path: string,
+	shapeAnswer: ShapeAnswer
+): void {
 	reply.hijack();
 	const upstream = httpRequest(
 		{
@@ -146,19 +176,26 @@ function forward(request: FastifyRequest, reply: FastifyReply, port: number, pat
 			timeout: IDLE_TIMEOUT_MS
 		},
 		(answer) => {
-			reply.raw.writeHead(answer.statusCode ?? 502, answer.headers);
+			const head = shapeAnswer(answer);
+			if (head === null) {
+				upstream.destroy();
+				answerBadGateway(reply);
+				return;
+			}
+			reply.raw.writeHead(head.status, head.headers);
 			answer.pipe(reply.raw);
 		}
 	);
 	upstream.on('timeout', () => upstream.destroy(new Error('The bridge did not answer in time')));
 	upstream.on('error', () => {
+		// A client that has its whole answer, a refusal included, gets no other.
+		if (reply.raw.writableEnded) return;
 		// An answer begun cannot turn into another: the client sees it cut.
 		if (reply.raw.headersSent) {
 			reply.raw.destroy();
 			return;
 		}
-		reply.raw.writeHead(502, { 'content-type': 'application/json' });
-		reply.raw.end(JSON.stringify({ error: 'bridge did not answer' }));
+		answerBadGateway(reply);
 	});
 	// A client that goes away before its answer ends asks the bridge for nothing more.
 	reply.raw.on('close', () => {
@@ -167,6 +204,11 @@ function forward(request: FastifyRequest, reply: FastifyReply, port: number, pat
 	const body = request.body as Readable | undefined;
 	if (body === undefined || body === null) upstream.end();
 	else body.pipe(upstream);
+}
+
+function answerBadGateway(reply: FastifyReply): void {
+	reply.raw.writeHead(502, { 'content-type': 'application/json' });
+	reply.raw.end(JSON.stringify({ error: 'bridge did not answer' }));
 }
 
 function forwardHeaders(headers: IncomingHttpHeaders, port: number): IncomingHttpHeaders {

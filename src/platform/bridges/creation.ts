@@ -19,6 +19,7 @@ import { WAITING_FOR_HOME_TENANT } from '../schema.js';
 import type { TraceAuthor } from '../trace/store.js';
 import { ensureBridgeDatabase } from './databases.js';
 import { decideFollowsPattern } from './homeserver-url.js';
+import { TooManyLinkPeriodsError } from './link-periods.js';
 import type { BridgeLocks } from './locks.js';
 import {
 	PlatformStoppingError,
@@ -308,6 +309,7 @@ export function describeFailure(error: unknown): string {
 		error instanceof OrganizationRegistrationError ||
 		error instanceof BridgeNotReadyError ||
 		error instanceof BridgeNoticesPendingError ||
+		error instanceof TooManyLinkPeriodsError ||
 		error instanceof PlatformStoppingError
 	) {
 		return error.message;

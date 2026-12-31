@@ -3,7 +3,7 @@ import type { Language } from '../../i18n/languages.js';
 import { makeRedirectUri } from '../../modules/link/sign-in.js';
 import type { PlatformConfig } from '../config.js';
 import type { PreparingTenants } from '../connections/readiness.js';
-import type { BridgePorts } from './ports.js';
+import { makeSimulatorUrl, type BridgePorts } from './ports.js';
 import { APPSERVICE_ID, BOT_LOCALPART, GHOST_LOCALPART_PREFIX } from './registrations.js';
 import type { BridgeSecrets } from './secrets.js';
 import { makeStatePrefix } from './sign-ins.js';
@@ -84,6 +84,6 @@ export function makeBridgeSettings(
 		// A bridge plays Teams with the simulator in the platform's tests alone, whose browser reaches
 		// its pages on loopback.
 		SIMULATOR_PORT: String(ports.simulator),
-		SIMULATOR_PUBLIC_URL: `http://127.0.0.1:${ports.simulator}`
+		SIMULATOR_PUBLIC_URL: makeSimulatorUrl(ports)
 	};
 }

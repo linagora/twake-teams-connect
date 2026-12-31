@@ -5,6 +5,11 @@ export interface BridgePorts {
 	readonly simulator: number;
 }
 
+// Where a bridge that plays Teams with the simulator has a browser reach its pages: on loopback.
+export function makeSimulatorUrl(ports: BridgePorts): string {
+	return `http://127.0.0.1:${ports.simulator}`;
+}
+
 // A range of ports, both ends included.
 export interface PortRange {
 	readonly from: number;

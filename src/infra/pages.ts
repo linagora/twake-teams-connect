@@ -92,6 +92,16 @@ function makeContentSecurityPolicy(hasForm: boolean): string {
 const CONTENT_SECURITY_POLICY = makeContentSecurityPolicy(false);
 const CONTENT_SECURITY_POLICY_OF_A_FORM = makeContentSecurityPolicy(true);
 
+// What a page of a bridge goes with once the platform relays it, on the origin of its console: the
+// policy of every page, in a sandbox, which gives the page an origin of its own whatever the bridge
+// said.
+export const SANDBOXED_PAGE_CONTENT_SECURITY_POLICY = `sandbox; ${CONTENT_SECURITY_POLICY}`;
+
+// What a file goes with, whatever its type: the browser runs nothing the file holds, while a PDF and
+// an image still show (Chrome, 2026-12-12: docs/research/2026-12-12-file-url-headers.md).
+export const FILE_CONTENT_SECURITY_POLICY =
+	"sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+
 export interface RenderedPage {
 	readonly status: number;
 	readonly language: Language;

@@ -4589,3 +4589,51 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: ADR 0008 and the organization admin's guide say that LINAGORA can turn them off for an organization that refuses addresses that open for whoever has them, and the platform could do so only for all of its bridges at once. One setting does not ask for a rule of its own: the language and this one share `src/platform/bridges/setting.ts`.
 - Limits: the command line and the admin API alone set it, and neither Twake Pro nor the Twake dashboard shows it. A creation takes no such setting: a bridge waits for its home tenant before anyone uses it, which leaves the time to turn them off.
 - Scope: `src/platform/bridges/`, `src/platform/api.ts`, `src/platform/cli.ts`, the trace, the migration `0021_file_urls_enabled`, `test/platform-bridge-file-urls.test.ts`, `docs/architecture.md`, `docs/applications-api.md`, `docs/deploy.md`.
+
+## 2026-12-31, [Security] The public listener answers for a bridge with headers of the platform's own
+
+- Decision: a bridge's answer on the public listener is rebuilt by the platform, not copied. It keeps the status, from 200 to 599, the bridge's `content-type`, `content-length`, `content-disposition`, `content-language` and `vary`, and a `location` for a redirect to Microsoft's sign-in alone, or to the simulator's page where the bridges play Teams with it. The platform adds `cache-control: no-store`, `referrer-policy: no-referrer`, `x-content-type-options: nosniff` and a content security policy of its own that holds `sandbox`: the policy of every page for a `text/html` answer, with `x-frame-options: DENY`, and the policy of a file for any other type. No cookie and no other header of the bridge goes through, and an answer that redirects elsewhere, or whose status is out of range, answers `502` as a bridge that does not answer. The internal listener, which relays the homeserver's transactions and the metrics, is unchanged.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: a bridge's pages and files are served under `/bridges/<id>/`, on the origin of the console. ADR 0015 accepts that a bridge taken over stops the others, not that it acts as the console's page for the console's people. The platform says what a browser may do with an answer instead of trusting the bridge's headers, and `sandbox` gives each answer an origin of its own and no script.
+- Limits: a host of its own for the bridges' public paths would separate them from the console fully, and the settings allow none: `PLATFORM_PUBLIC_URL` is the one address of both, and the sign-in callback, the sign-in URLs already sent and the notification URLs of the subscriptions already made carry it. It would take a setting, a second host in the ingress, and both hosts serving the bridges' paths while the URLs already given expire or move. A redirect to Microsoft's sign-in goes through as the bridge wrote it, and a relative one is refused, since no route of a bridge sends one.
+- Scope: `src/platform/bridge-answers.ts`, `src/platform/proxy.ts`, `src/infra/pages.ts`, `src/modules/file-urls/endpoint.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A sign-in path is forwarded to a bridge only when it holds a sign-in token
+
+- Decision: the public listener forwards `/signin/<token>` only for a token of exactly 43 characters of base64url, which is what a bridge makes.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the platform's filter and the bridge's router then read one path the same way, and a bridge's own callback is reached only through the platform's, which finds the bridge by the state.
+- Limits: a build whose bridges made tokens of another form would change the filter with them, which one image holds.
+- Scope: `src/platform/proxy.ts`, `test/platform-public-proxy.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] What a bridge writes to its output costs the platform a bounded amount
+
+- Decision: the platform reads a line of a bridge's output, standard output or error, up to 64 KiB, and drops a longer one as it comes in, which one warning names by the bridge alone. It writes each line of a bridge to its own output whole, as its logger does, and sets `service` to `twake-teams-connect` and `bridge` to the bridge's id on it, whatever the line says of them.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the platform's one process reads every bridge's output and writes it as its own. What a bridge writes there must cost the others a bounded amount of memory and time, and must not pass for a line of the platform's or of another bridge.
+- Limits: the number of short lines has no bound: the platform writes them as fast as its output takes them.
+- Scope: `src/platform/bridges/output-lines.ts`, `src/platform/bridges/processes.ts`, `src/infra/logger.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] A bridge's metrics are read up to 4 MiB, and tell of that bridge alone
+
+- Decision: the platform reads a bridge's metrics up to 4 MiB, and gives none of a page that is longer, as for a bridge that does not answer, which its `metrics` check then says. It keeps from a page only the samples it reads whole, each with the bridge's id as its one label `bridge`, whatever the bridge wrote of that label, and it describes each metric once, as the first to describe it does, the platform's own first. The names under `teams_connect_platform_` stay the platform's.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the platform gives its own metrics and every bridge's in one page. What a bridge writes there must not change what the page says of the platform or of another bridge, nor make it a page that the text format does not allow, and a page of no end must not fill the platform's memory.
+- Limits: a page of 4 MiB costs the platform that much memory at each scrape, for each bridge.
+- Scope: `src/platform/bridges/metrics.ts`, `src/platform/bridges/metric-samples.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The platform's reads of a bridge's database are bounded
+
+- Decision: the platform reads a bridge's database through at most four connections, which Postgres holds to 30 seconds for a statement and 10 for a wait for a lock, set in the connection's start-up message, which no setting of the role changes. It copies a bridge's link periods 5,000 at a time, a million at most, past which the copy fails at its step, and waits at most six hours for a bridge's calls to the homeserver to end. A deletion so ends, or fails at its step with the Postgres code, and one run again after whoever runs the platform dropped the database ends.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge's role owns its database, with its views, functions and settings, so that what the platform reads there is the bridge's to make. Without a bound, a read that never ends would keep a deletion, and the platform's memory, for ever.
+- Limits: the bounds are choices, and not measures of a real bridge's database. A bridge that passes one fails its deletion at its step: the deletion run again goes on for the wait, and needs the database dropped by hand for the others, which loses the periods made since the last copy, so that the statement of that month may count fewer internal users.
+- Scope: `src/infra/db.ts`, `src/modules/link/periods.ts`, `src/platform/bridges/databases.ts`, `src/platform/bridges/link-periods.ts`, `src/platform/bridges/outbox-wait.ts`, `src/platform/bridges/creation.ts`, `docs/architecture.md`, `docs/deploy.md`.
+
+## 2026-12-31, [Security] A bridge's Postgres role reaches its own database, through 32 connections at most
+
+- Decision: the `database` step makes each bridge's role with `CONNECTION LIMIT 32`, the 28 connections of the bridge's pool and the 4 of the platform's reads, and takes `CONNECT` on the bridge's database from `PUBLIC`, so that no role connects to it but the one that made it, through its membership of the bridge's role. The step runs at each start of a bridge, the platform's own start included, so that a bridge made before has both from its next start. For the platform's own database, which whoever installs the platform makes, `docs/deploy.md` gives the two statements that do the same.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: Postgres lets every role connect to every database, and hold as many of the server's connections as are free, until it is told otherwise. The platform, the other bridges and the notification service share these connections.
+- Limits: the platform changes no database it did not make: its own, the notification service's and the server's keep what their owners gave them until whoever runs the server applies the statements of `docs/deploy.md`. A role other than the one that made a bridge's database, a monitoring role for example, loses its way into it until it is granted `CONNECT`. A server that holds many bridges needs `max_connections` for the 32 of each at the most.
+- Scope: `src/platform/bridges/databases.ts`, `test/platform-bridge-database-rights.test.ts`, `docs/architecture.md`, `docs/deploy.md`.
