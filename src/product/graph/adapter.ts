@@ -104,12 +104,15 @@ const NOT_FOUND = { ok: false, failure: 'NOT_FOUND' } as const;
 
 // A guest account's user principal name is its address followed by #EXT# and the tenant's
 // domain (User properties, 2026-12-01): the address it carries is in mail, when set.
-const meSchema = z.object({
+const addressSchema = z.object({ mail: z.string().nullish(), userPrincipalName: z.string() });
+const meSchema = addressSchema.extend({
 	id: z.string().min(1),
-	userType: z.string().nullish(),
-	mail: z.string().nullish(),
-	userPrincipalName: z.string()
+	userType: z.string().nullish()
 });
+
+function getEmail({ mail, userPrincipalName }: z.infer<typeof addressSchema>): string {
+	return mail === null || mail === undefined || mail === '' ? userPrincipalName : mail;
+}
 
 // With User.Read, Graph gives the organization's id, display name and verified domains (feasibility
 // study, §8.3, from Get organization).
@@ -392,7 +395,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				organizationSchema
 			);
 			if (!organization.ok) return toAdapterFailure(organization.failure);
-			const { id, userType, mail, userPrincipalName } = me.value;
+			const { id, userType } = me.value;
 			return {
 				ok: true,
 				value: {
@@ -400,7 +403,7 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 						id,
 						tenantId: organization.value.id,
 						type: userType === 'Guest' ? 'Guest' : 'Member',
-						email: mail === null || mail === undefined || mail === '' ? userPrincipalName : mail
+						email: getEmail(me.value)
 					},
 					refreshToken
 				}
@@ -734,6 +737,18 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 				MAX_READ_PHOTO_BYTES
 			);
 			return content.ok ? content : toAdapterFailure(content.failure);
+		},
+		readAccountEmail: async (access) => {
+			const me = await fetchGraph(
+				deps,
+				'readAccountEmail',
+				access.accessToken,
+				{ method: 'GET', path: '/me', query: { $select: 'mail,userPrincipalName' } },
+				addressSchema
+			);
+			return me.ok
+				? { ok: true, value: { email: getEmail(me.value) } }
+				: toAdapterFailure(me.failure);
 		},
 		listMembers: async (access, chatId) => {
 			const path = `/chats/${encodeURIComponent(chatId)}`;

@@ -45,6 +45,7 @@ export const CALLING_OPERATIONS = [
 	'readFile',
 	'findFile',
 	'readUserPhoto',
+	'readAccountEmail',
 	'listMembers',
 	'listChatsSince',
 	'listMessagesModified',
@@ -954,6 +955,16 @@ export class SimulatedMicrosoft {
 	// Whether a tenant admin deleted the account: Microsoft keeps it for 30 days, which no test waits for.
 	isDeleted(userId: string): boolean {
 		return this.#deletedUserIds.has(userId);
+	}
+
+	// A tenant admin gives an account another address, as when its person's name changes: the account
+	// stays the same, and so do its tokens.
+	setEmail(userId: string, email: string): boolean {
+		const index = this.#users.findIndex(({ id }) => id === userId);
+		const user = this.#users[index];
+		if (user === undefined) return false;
+		this.#users[index] = { ...user, email };
+		return true;
 	}
 
 	// A tenant admin takes an account's Teams licence away, or gives it back.
