@@ -4494,3 +4494,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: only glob 15.0.14 fixes it, and `@sentry/bundler-plugins` asks for glob 14. It is the same package, which no service loads, and the audit stops every check before its tests.
 - Limits: the ones of that entry.
 - Scope: `.github/tolerated-advisories`.
+
+## 2026-12-31, [Security] A notification whose handling keeps ending the process ends failed
+
+- Decision: a run of the inbox worker on a notification is counted before its work starts, and the count is cleared once the run returns. A notification whose runs ended with the process `TEAMS_RETRY_ATTEMPTS` times in a row ends failed at the bridge's next start, without another run of its work, as one past the retry bounds does.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge relays the notifications one at a time. The retry bounds count failures, and a run that ends with the process records none: counting the run before its work is what lets such a notification reach them, and the ones behind it go on.
+- Limits: the count is apart from the attempts, since a homeserver that does not answer keeps its notifications waiting without bound, and each run that returns clears it. The next reconciliation reads the message of a notification that ended this way again, as it does one past the retry bounds, and ends it the same way if its handling still ends the process.
+- Scope: `src/modules/inbox/worker.ts`, `src/modules/inbox/schema.ts`, `drizzle/0044_inbox_interrupted_runs.sql`, `test/notification-ends-process.test.ts`, `docs/architecture.md`.

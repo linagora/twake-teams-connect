@@ -38,7 +38,10 @@ export const inbox = pgTable(
 		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
 		receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
 		// When a call to Teams first failed for it, from which its retry bounds count.
-		teamsFailedAt: timestamp('teams_failed_at', { withTimezone: true })
+		teamsFailedAt: timestamp('teams_failed_at', { withTimezone: true }),
+		// The runs on it that began and did not return, since the last one that did: a run that ends with
+		// the process records nothing else, so each is counted before its work starts.
+		interruptedRuns: integer('interrupted_runs').notNull().default(0)
 	},
 	(table) => [
 		index('inbox_pending')

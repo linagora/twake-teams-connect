@@ -19,7 +19,7 @@ import {
 	type CommonSettings,
 	type HomeserverProxy
 } from './homeserver-proxy.js';
-import { LogGuard } from './log-guard.js';
+import { LogGuard, type CapturedOutput } from './log-guard.js';
 import { TestMatrixUser, type TimelineMessage } from './matrix-user.js';
 import { createDatabase } from './postgres.js';
 import {
@@ -112,8 +112,13 @@ export interface Stack {
 	startExtraBridge(overrides: ServiceEnv): Promise<RunningBridge>;
 	// Stops the stack's bridge as a SIGTERM does, and gives its exit code.
 	stopBridge(): Promise<number | null>;
-	// Starts the stopped bridge again, on its ports, with what its simulator held as it stopped, and
-	// the settings given over the stack's, as a bridge admin who changed its allowlist does.
+	// Ends the stack's bridge at once, as the system ends a process that takes too much memory, or
+	// that a liveness probe finds stuck: none of its stop's steps runs, so that its simulator does not
+	// save what it held, and the stack's stop does not take the end for a failure.
+	killBridge(): Promise<void>;
+	// Starts the stopped or killed bridge again, on its ports, with what its simulator held as it
+	// stopped, and the settings given over the stack's, as a bridge admin who changed its allowlist
+	// does.
 	startBridgeAgain(overrides?: ServiceEnv): Promise<void>;
 	findLogViolations(): string[];
 	stop(): Promise<void>;
@@ -173,6 +178,7 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 		...options.env
 	};
 	const bridges: RunningBridge[] = [];
+	const killedBridges = new Set<RunningBridge>();
 	const startTracked = (overrides: ServiceEnv, ports: BridgePorts): RunningBridge => {
 		const running = startBridgeOn({ ...env, ...overrides }, ports);
 		bridges.push(running);
@@ -250,15 +256,29 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 				await findBridgePorts(await findFreePort())
 			),
 		stopBridge: () => bridge.process.stop(),
+		killBridge: async () => {
+			killedBridges.add(bridge);
+			bridge.process.kill();
+			await bridge.process.waitForExit();
+		},
 		startBridgeAgain: async (overrides = {}) => {
-			if (bridge.process.exitCode === null) throw new Error('The bridge has not stopped');
+			if (!bridge.process.hasEnded()) throw new Error('The bridge has not stopped');
 			bridge = startTracked(overrides, bridge.ports);
 			await waitForReady(bridge);
 		},
-		findLogViolations: () => bridges.flatMap((running) => logGuard.findViolations(running.process)),
+		findLogViolations: () =>
+			bridges.flatMap((running) =>
+				logGuard.findViolations(
+					killedBridges.has(running) ? dropCutLine(running.process) : running.process
+				)
+			),
 		stop: async () => {
 			const exitCodes = await release();
-			if (exitCodes.some((code) => code !== 0)) {
+			// A bridge the test killed has no exit code, which is no failure.
+			const stopped = bridges.flatMap((running, index) =>
+				killedBridges.has(running) ? [] : [exitCodes[index]]
+			);
+			if (stopped.some((code) => code !== 0)) {
 				const lines = bridges.flatMap((running, index) => [
 					`Bridge ${index + 1}, ${running.process.describeExit()}:`,
 					...findLastOutput(running.process, BRIDGE_STOP_MESSAGE)
@@ -269,6 +289,18 @@ export async function startStack(options: StackOptions = {}): Promise<Stack> {
 			}
 		}
 	};
+}
+
+// What a killed process wrote, but for its last line when a kill cut it short, which is no log line.
+function dropCutLine(output: CapturedOutput): CapturedOutput {
+	const last = output.stdout.at(-1);
+	if (last === undefined) return output;
+	try {
+		JSON.parse(last);
+		return output;
+	} catch {
+		return { stdout: output.stdout.slice(0, -1), stderr: output.stderr };
+	}
 }
 
 // Starts one stack for the test file, stops it after the file, and checks the bridges' logs after
