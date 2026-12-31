@@ -27,6 +27,7 @@ import {
 	endOffersAndNoticesTheAllowlistNoLongerNames,
 	makeFirstMessageWorker
 } from './modules/bot/first-messages.js';
+import { makeReopeningWorker } from './modules/chat-reopenings/worker.js';
 import { makeChatRequestWorker } from './modules/chat-request/worker.js';
 import { registerFileUrlRoutes } from './modules/file-urls/endpoint.js';
 import { makeFileUrlHandler } from './modules/file-urls/handlers.js';
@@ -169,6 +170,11 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		...bridgingDeps,
 		onNoticeQueued: () => relay.wake()
 	});
+	const reopeningWorker = makeReopeningWorker({
+		...bridgingDeps,
+		fetchNoticeLanguage: (audience) => noticeLanguages.fetchLanguage(audience),
+		onNoticeQueued: () => relay.wake()
+	});
 	const memberChangeWorker = makeMemberChangeWorker({
 		...bridgingDeps,
 		allowlist,
@@ -241,6 +247,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		subscriptionManager.wake();
 		sendQueueWorker.wake();
 		chatRequestWorker.wake();
+		reopeningWorker.wake();
 		addRequestWorker.wake();
 		memberChangeWorker.wake();
 		roomReviewWorker.wake();
@@ -256,6 +263,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 			!catchUpWorker.isStuck() &&
 			!sendQueueWorker.isStuck() &&
 			!chatRequestWorker.isStuck() &&
+			!reopeningWorker.isStuck() &&
 			!addRequestWorker.isStuck() &&
 			!memberChangeWorker.isStuck() &&
 			!roomReviewWorker.isStuck() &&
@@ -368,6 +376,7 @@ async function start(config: Config, logger: Logger): Promise<void> {
 	catchUpWorker.start();
 	sendQueueWorker.start();
 	chatRequestWorker.start();
+	reopeningWorker.start();
 	addRequestWorker.start();
 	memberChangeWorker.start();
 	roomReviewWorker.start();
@@ -384,6 +393,8 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		},
 		steps: [
 			{ name: 'homeserver outbox', run: () => relay.stop() },
+			// Before the people's languages, which its messages are written in.
+			{ name: 'chat reopenings', run: () => reopeningWorker.stop() },
 			{ name: 'person languages', run: () => noticeLanguages.close() },
 			{ name: 'subscription manager', run: () => subscriptionManager.stop() },
 			{ name: 'catch-up', run: () => catchUpWorker.stop() },

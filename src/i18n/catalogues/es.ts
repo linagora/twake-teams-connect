@@ -539,6 +539,7 @@ export const SPANISH: Catalogue = {
 			'• status: muestra el estado de sus vinculaciones, inquilino por inquilino',
 			'• chat <correo> [<correo> ...]: abre un chat de Microsoft Teams con estas personas',
 			'• add <correo>: añade a esta persona a uno de sus grupos conectados a Microsoft Teams',
+			'• reopen: reabre con sus cuentas de invitado los chats de su cuenta con licencia',
 			'• help: muestra esta ayuda'
 		],
 		unknownCommand: 'Comando desconocido. Envíe «help» para ver los comandos.',
@@ -631,7 +632,7 @@ export const SPANISH: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Su vinculación con ${tenant} está rota: Teams se niega a enviar al puente los mensajes de sus chats de Teams, como hace cuando se alcanza una cuota de Microsoft, para su cuenta o para ${tenant}. Avise al administrador del inquilino ${tenant}; una vez liberada la cuota, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`,
 				ACCOUNT_REFUSED: (tenant) =>
-					`Su vinculación con ${tenant} está rota: Teams deniega al puente todos los chats de su cuenta, como hace con una cuenta sin licencia de Teams. Si su organización ha retirado esa licencia, escriba a las organizaciones asociadas mediante sus cuentas de invitado en sus inquilinos: envíe «status» para ver sus vinculaciones. Si no, avise al administrador del inquilino ${tenant}; una vez restablecido el acceso, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`
+					`Su vinculación con ${tenant} está rota: Teams deniega al puente todos los chats de su cuenta, como hace con una cuenta sin licencia de Teams. Si su organización ha retirado esa licencia, envíe «reopen»: sus chats con las organizaciones asociadas continúan mediante sus cuentas de invitado en sus inquilinos. Si no, avise al administrador del inquilino ${tenant}; una vez restablecido el acceso, abra esta dirección de inicio de sesión e inicie sesión, y los mensajes de Teams recibidos entretanto llegarán después:`
 			}
 		},
 		chats: {
@@ -693,6 +694,63 @@ export const SPANISH: Catalogue = {
 				`El puente no ha podido añadir a ${email} al grupo: inténtelo de nuevo más tarde.`,
 			linkBroken: (email) =>
 				`El puente no ha podido añadir a ${email} al grupo: su vinculación está rota. Para restablecerla, abra la dirección de inicio de sesión enviada más arriba, o envíe «link» para recibir una; después, solicite de nuevo esta incorporación.`
+		},
+		reopenings: {
+			usage: (maxLength, formats) =>
+				`Envíe «reopen» para ver los chats que sus cuentas de invitado pueden retomar. Responda después con «reopen yes», con «reopen» seguido de números o, para cambiar un mensaje, con «reopen new <texto>» o «reopen old <texto>», con un máximo de ${formats.count(maxLength)} caracteres.`,
+			nothing: 'No tiene ningún chat que reabrir con una cuenta de invitado.',
+			offer: {
+				chats: (count, formats) =>
+					count === 1
+						? 'El puente puede reabrir este chat con su cuenta de invitado:'
+						: `El puente puede reabrir estos ${formats.count(count)} chats con sus cuentas de invitado:`,
+				later: (count, formats) =>
+					`${count === 1 ? 'Queda otro' : `Quedan otros ${formats.count(count)}`}: envíe de nuevo «reopen» cuando estos estén abiertos.`,
+				newMessage: (message) => `En el chat nuevo, escribirá en su nombre: «${message}»`,
+				oldMessage: (message) => `Después, en el antiguo: «${message}»`,
+				noOldMessage:
+					'No escribirá nada en el antiguo: la vinculación de su cuenta con licencia está rota.',
+				nothingSent: (minutes, formats) =>
+					`Todavía no se ha enviado nada. Responda en un plazo de ${formats.count(minutes)} ${formats.plural(minutes, { one: 'minuto', other: 'minutos' })}:`,
+				yes: {
+					one: '• reopen yes: reabre este chat',
+					several: '• reopen yes: reabre todos estos chats'
+				},
+				some: '• reopen 1 2: reabre solo los chats con estos números',
+				newWords: '• reopen new <texto>: sustituye el mensaje del chat nuevo',
+				oldWords: '• reopen old <texto>: sustituye el del antiguo',
+				groups:
+					'Sus chats de grupo no se retoman: pida a alguien de la organización asociada que añada a ellos su cuenta de invitado.'
+			},
+			lost: (chats, formats) =>
+				`Ninguna de sus cuentas de invitado puede retomar: ${formats.list(chats)}.`,
+			wrongNumber: (count, formats) =>
+				`Uno de estos números no está en la lista: responda con números del 1 al ${formats.count(count)}, o con «reopen yes».`,
+			started: (count, formats) =>
+				count === 1
+					? 'El puente está reabriendo este chat: le responderé cuando haya terminado.'
+					: `El puente está reabriendo ${formats.count(count)} chats: le responderé cuando haya terminado.`,
+			running: (left, formats) =>
+				`El puente ya está reabriendo sus chats, quedan ${formats.count(left)}: le responderé cuando haya terminado.`,
+			done: {
+				reopened: (count, formats) =>
+					count === 1
+						? 'Un chat continúa con su cuenta de invitado, en su nueva sala.'
+						: `${formats.count(count)} chats continúan con sus cuentas de invitado, cada uno en su nueva sala.`,
+				none: 'No se ha reabierto ningún chat.',
+				notTold: (chats, formats) =>
+					`Reabiertos, pero su primer mensaje no ha llegado a Teams, o Teams no lo ha confirmado: ${formats.list(chats)}. Escriba en su nueva sala: nada ha avisado aún a estas personas de que el chat continúa allí.`,
+				notOpened: (chats, formats) =>
+					`Sin reabrir: ${formats.list(chats)}. Envíe de nuevo «reopen» para volver a intentarlo.`
+			},
+			unnamedChat: 'un chat sin nombre',
+			others: (count, formats) => (count === 1 ? 'otro más' : `otros ${formats.count(count)}`),
+			messages: {
+				inNewChat:
+					'Hola, a partir de ahora le escribo desde este chat: le ruego que me responda aquí.',
+				inOldChat:
+					'Hola, pronto dejaré de leer este chat. Acabo de escribirle en uno nuevo: le ruego que me responda allí.'
+			}
 		},
 		messages: {
 			failed: 'Este mensaje no se ha podido enviar a Teams.',

@@ -11,6 +11,7 @@ import {
 	parseQuestionNumber,
 	requestAddition
 } from '../add-requests/command.js';
+import { requestReopening } from '../chat-reopenings/command.js';
 import { requestChat } from '../chat-request/command.js';
 import type { Allowlist } from '../link/allowlist.js';
 import type { LinkCommands } from '../link/commands.js';
@@ -156,6 +157,13 @@ async function applyCommand(
 			});
 		case 'add':
 			return requestAddition(tx, context.allowlist, {
+				userId: message.sender,
+				roomId: message.roomId,
+				eventId: message.eventId,
+				argument: command.argument
+			});
+		case 'reopen':
+			return requestReopening(tx, context.allowlist, {
 				userId: message.sender,
 				roomId: message.roomId,
 				eventId: message.eventId,

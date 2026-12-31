@@ -497,6 +497,55 @@ export interface AddTexts {
 	readonly linkBroken: (email: string) => string;
 }
 
+// What the bridge bot answers to the reopen command, which reopens the 1:1 chats of a person's
+// licensed account through their guest accounts, and the messages it writes in their name unless they
+// give their own (#591). A chat is named by the person it is with, whose name the outbox reads when it
+// sends the notice, never kept in the database, and by that person's tenant.
+export interface ReopeningsTexts {
+	readonly usage: (maxLength: number, formats: Formats) => string;
+	readonly nothing: string;
+	// The offer, in the order its lines come. The chats follow the first, numbered, one to a line,
+	// which the code writes; the answers follow the one that says that nothing left yet.
+	readonly offer: {
+		readonly chats: (count: number, formats: Formats) => string;
+		// How many more chats the next offer lists.
+		readonly later: (count: number, formats: Formats) => string;
+		// The message in the person's name in the new chat, then in the old one, or that the old one gets
+		// none, since the link of the licensed account is broken.
+		readonly newMessage: (message: string) => string;
+		readonly oldMessage: (message: string) => string;
+		readonly noOldMessage: string;
+		readonly nothingSent: (minutes: number, formats: Formats) => string;
+		readonly yes: OneOrSeveral;
+		readonly some: string;
+		readonly newWords: string;
+		readonly oldWords: string;
+		readonly groups: string;
+	};
+	// The chats that no guest account of the person reaches.
+	readonly lost: (chats: readonly string[], formats: Formats) => string;
+	// A number that no chat of the offer bears, which lists as many as the count says.
+	readonly wrongNumber: (count: number, formats: Formats) => string;
+	readonly started: (count: number, formats: Formats) => string;
+	readonly running: (left: number, formats: Formats) => string;
+	readonly done: {
+		readonly reopened: (count: number, formats: Formats) => string;
+		readonly none: string;
+		// The chats whose first message did not reach Teams, or may not have: the person there sees the
+		// chat once it holds a message.
+		readonly notTold: (chats: readonly string[], formats: Formats) => string;
+		readonly notOpened: (chats: readonly string[], formats: Formats) => string;
+	};
+	// A chat whose room has no name, or whose name the bridge could not read.
+	readonly unnamedChat: string;
+	// The end of a list that names only some of the chats.
+	readonly others: (count: number, formats: Formats) => string;
+	readonly messages: {
+		readonly inNewChat: string;
+		readonly inOldChat: string;
+	};
+}
+
 // What the bridge bot says of a message of a portal room that did not cross, in reply to it, or
 // after what crossed of a Teams message. A Teams user's message is never quoted: the notices name
 // a file and count images, and nothing else of what a message holds.
@@ -592,6 +641,7 @@ export interface BotTexts {
 		status: string,
 		chat: string,
 		add: string,
+		reopen: string,
 		help: string
 	];
 	readonly unknownCommand: string;
@@ -600,6 +650,7 @@ export interface BotTexts {
 	readonly linking: LinkingTexts;
 	readonly chats: ChatsTexts;
 	readonly adds: AddTexts;
+	readonly reopenings: ReopeningsTexts;
 	readonly messages: MessagesTexts;
 	readonly rooms: RoomsTexts;
 }

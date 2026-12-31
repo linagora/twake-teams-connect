@@ -302,6 +302,13 @@
       "when": 1798621563560,
       "tag": "0042_room_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798675495479,
+      "tag": "0043_chat_reopenings",
+      "breakpoints": true
     }
   ]
 }

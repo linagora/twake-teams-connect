@@ -540,6 +540,7 @@ export const FRENCH: Catalogue = {
 			'• status : donne l’état de vos liaisons, tenant par tenant',
 			'• chat <email> [<email> ...] : ouvre une discussion Microsoft Teams avec ces personnes',
 			'• add <email> : ajoute cette personne à l’un de vos groupes reliés à Microsoft Teams',
+			'• reopen : rouvre par vos comptes invités les discussions de votre compte sous licence',
 			'• help : affiche cette aide'
 		],
 		unknownCommand: 'Commande inconnue. Envoyez help pour voir les commandes.',
@@ -632,7 +633,7 @@ export const FRENCH: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Votre liaison avec ${tenant} est rompue : Teams refuse d’envoyer à la passerelle les messages de vos discussions Teams, comme il le fait quand un quota de Microsoft est atteint, pour votre compte ou pour ${tenant}. Prévenez l’administrateur du tenant ${tenant} ; une fois le quota libéré, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`,
 				ACCOUNT_REFUSED: (tenant) =>
-					`Votre liaison avec ${tenant} est rompue : Teams refuse à la passerelle toutes les discussions de votre compte, comme il le fait pour un compte sans licence Teams. Si votre organisation a retiré cette licence, écrivez à vos partenaires par vos comptes invités chez eux : envoyez status pour voir vos liaisons. Sinon, prévenez l’administrateur du tenant ${tenant} ; une fois l’accès rendu, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
+					`Votre liaison avec ${tenant} est rompue : Teams refuse à la passerelle toutes les discussions de votre compte, comme il le fait pour un compte sans licence Teams. Si votre organisation a retiré cette licence, envoyez reopen : vos discussions avec vos partenaires continuent par vos comptes invités chez eux. Sinon, prévenez l’administrateur du tenant ${tenant} ; une fois l’accès rendu, ouvrez cette adresse et connectez-vous, et les messages Teams reçus entre-temps arriveront ensuite :`
 			}
 		},
 		chats: {
@@ -694,6 +695,64 @@ export const FRENCH: Catalogue = {
 				`La passerelle n’a pas pu ajouter ${email} au groupe : réessayez plus tard.`,
 			linkBroken: (email) =>
 				`La passerelle n’a pas pu ajouter ${email} au groupe : votre liaison est rompue. Pour la rétablir, ouvrez l’adresse de connexion envoyée plus haut, ou envoyez link pour en recevoir une ; demandez ensuite cet ajout à nouveau.`
+		},
+		reopenings: {
+			usage: (maxLength, formats) =>
+				`Envoyez reopen pour voir les discussions que vos comptes invités peuvent reprendre. Répondez ensuite par reopen yes, par reopen suivi de numéros, ou, pour changer un message, par reopen new <texte> ou reopen old <texte>, en ${formats.count(maxLength)} caractères au plus.`,
+			nothing: 'Vous n’avez aucune discussion à rouvrir par un compte invité.',
+			offer: {
+				chats: (count, formats) =>
+					count === 1
+						? 'La passerelle peut rouvrir cette discussion par votre compte invité :'
+						: `La passerelle peut rouvrir ces ${formats.count(count)} discussions par vos comptes invités :`,
+				later: (count, formats) =>
+					`${count === 1 ? 'Une autre suivra' : `${formats.count(count)} autres suivront`} : envoyez de nouveau reopen une fois celles-ci rouvertes.`,
+				newMessage: (message) =>
+					`Dans la nouvelle discussion, elle écrira en votre nom : « ${message} »`,
+				oldMessage: (message) => `Puis, dans l’ancienne : « ${message} »`,
+				noOldMessage:
+					'Elle n’écrira rien dans l’ancienne : la liaison de votre compte sous licence est rompue.',
+				nothingSent: (minutes, formats) =>
+					`Rien n’est encore envoyé. Répondez dans les ${formats.count(minutes)} ${formats.plural(minutes, { one: 'minute', other: 'minutes' })} qui suivent :`,
+				yes: {
+					one: '• reopen yes : rouvre cette discussion',
+					several: '• reopen yes : rouvre toutes ces discussions'
+				},
+				some: '• reopen 1 2 : ne rouvre que les discussions de ces numéros',
+				newWords: '• reopen new <texte> : remplace le message de la nouvelle discussion',
+				oldWords: '• reopen old <texte> : remplace celui de l’ancienne',
+				groups:
+					'Vos groupes ne sont pas repris : demandez à un partenaire d’y ajouter votre compte invité.'
+			},
+			lost: (chats, formats) =>
+				`Aucun de vos comptes invités ne permet de reprendre : ${formats.list(chats)}.`,
+			wrongNumber: (count, formats) =>
+				`L’un de ces numéros n’est pas dans la liste : répondez par des numéros de 1 à ${formats.count(count)}, ou par reopen yes.`,
+			started: (count, formats) =>
+				count === 1
+					? 'La passerelle rouvre cette discussion : je vous réponds dès que c’est fait.'
+					: `La passerelle rouvre ${formats.count(count)} discussions : je vous réponds dès que c’est fait.`,
+			running: (left, formats) =>
+				`La passerelle rouvre déjà vos discussions, il en reste ${formats.count(left)} : je vous réponds dès que c’est fait.`,
+			done: {
+				reopened: (count, formats) =>
+					count === 1
+						? 'Une discussion continue par votre compte invité, dans son nouveau salon.'
+						: `${formats.count(count)} discussions continuent par vos comptes invités, chacune dans son nouveau salon.`,
+				none: 'Aucune discussion n’a été rouverte.',
+				notTold: (chats, formats) =>
+					`Rouvertes, mais votre premier message n’est pas arrivé dans Teams, ou Teams ne l’a pas confirmé : ${formats.list(chats)}. Écrivez dans leur nouveau salon : rien n’a encore prévenu ces personnes que la discussion continue là.`,
+				notOpened: (chats, formats) =>
+					`Non rouvertes : ${formats.list(chats)}. Envoyez de nouveau reopen pour réessayer.`
+			},
+			unnamedChat: 'une discussion sans nom',
+			others: (count, formats) => (count === 1 ? 'une autre' : `${formats.count(count)} autres`),
+			messages: {
+				inNewChat:
+					'Bonjour, je vous écris désormais depuis cette discussion : merci de me répondre ici.',
+				inOldChat:
+					'Bonjour, je ne lirai bientôt plus cette discussion. Je viens de vous écrire dans une nouvelle : merci de m’y répondre.'
+			}
 		},
 		messages: {
 			failed: 'Ce message n’a pas pu être envoyé dans Teams.',

@@ -539,6 +539,7 @@ export const GERMAN: Catalogue = {
 			'• status: zeigt den Zustand Ihrer Verknüpfungen, Mandant für Mandant',
 			'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Microsoft-Teams-Chat mit diesen Personen',
 			'• add <E-Mail>: fügt diese Person einer Ihrer mit Microsoft Teams verbundenen Gruppen hinzu',
+			'• reopen: öffnet die Chats Ihres lizenzierten Kontos über Ihre Gastkonten wieder',
 			'• help: zeigt diese Hilfe an'
 		],
 		unknownCommand: 'Unbekannter Befehl. Senden Sie „help“, um die Befehle zu sehen.',
@@ -631,7 +632,7 @@ export const GERMAN: Catalogue = {
 				QUOTA_REACHED: (tenant) =>
 					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams weigert sich, der Bridge die Nachrichten Ihrer Teams-Chats zu senden, wie es das tut, wenn ein Microsoft-Kontingent erreicht ist, für Ihr Konto oder für ${tenant}. Informieren Sie den Administrator des Mandanten ${tenant}; sobald das Kontingent wieder frei ist, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`,
 				ACCOUNT_REFUSED: (tenant) =>
-					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams verweigert der Bridge alle Chats Ihres Kontos, wie es das bei einem Konto ohne Teams-Lizenz tut. Wenn Ihre Organisation diese Lizenz entzogen hat, schreiben Sie Ihren Partnern über Ihre Gastkonten in deren Mandanten: Senden Sie „status“, um Ihre Verknüpfungen zu sehen. Andernfalls informieren Sie den Administrator des Mandanten ${tenant}; sobald der Zugriff wieder besteht, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`
+					`Ihre Verknüpfung mit ${tenant} ist unterbrochen: Teams verweigert der Bridge alle Chats Ihres Kontos, wie es das bei einem Konto ohne Teams-Lizenz tut. Wenn Ihre Organisation diese Lizenz entzogen hat, senden Sie „reopen“: Ihre Chats mit Ihren Partnern laufen über Ihre Gastkonten in deren Mandanten weiter. Andernfalls informieren Sie den Administrator des Mandanten ${tenant}; sobald der Zugriff wieder besteht, öffnen Sie diese Anmelde-URL und melden Sie sich an, und die zwischenzeitlich eingegangenen Teams-Nachrichten kommen anschließend an:`
 			}
 		},
 		chats: {
@@ -693,6 +694,64 @@ export const GERMAN: Catalogue = {
 				`Die Bridge konnte ${email} der Gruppe nicht hinzufügen: Versuchen Sie es später erneut.`,
 			linkBroken: (email) =>
 				`Die Bridge konnte ${email} der Gruppe nicht hinzufügen: Ihre Verknüpfung ist unterbrochen. Um sie wiederherzustellen, öffnen Sie die weiter oben geschickte Anmelde-URL oder senden Sie „link“, um eine zu erhalten; fordern Sie diese Hinzufügung danach erneut an.`
+		},
+		reopenings: {
+			usage: (maxLength, formats) =>
+				`Senden Sie „reopen“, um die Chats zu sehen, die Ihre Gastkonten übernehmen können. Antworten Sie dann mit „reopen yes“, mit „reopen“ und Nummern oder, um eine Nachricht zu ändern, mit „reopen new <Text>“ oder „reopen old <Text>“, mit höchstens ${formats.count(maxLength)} Zeichen.`,
+			nothing: 'Sie haben keinen Chat, der über ein Gastkonto wieder zu öffnen ist.',
+			offer: {
+				chats: (count, formats) =>
+					count === 1
+						? 'Die Bridge kann diesen Chat über Ihr Gastkonto wieder öffnen:'
+						: `Die Bridge kann diese ${formats.count(count)} Chats über Ihre Gastkonten wieder öffnen:`,
+				later: (count, formats) =>
+					`${count === 1 ? 'Ein weiterer folgt' : `${formats.count(count)} weitere folgen`}: Senden Sie erneut „reopen“, sobald diese geöffnet sind.`,
+				newMessage: (message) => `Im neuen Chat schreibt sie in Ihrem Namen: „${message}“`,
+				oldMessage: (message) => `Danach im alten: „${message}“`,
+				noOldMessage:
+					'Im alten schreibt sie nichts: Die Verknüpfung Ihres lizenzierten Kontos ist unterbrochen.',
+				nothingSent: (minutes, formats) =>
+					`Es wurde noch nichts gesendet. Antworten Sie innerhalb von ${formats.count(minutes)} ${formats.plural(minutes, { one: 'Minute', other: 'Minuten' })}:`,
+				yes: {
+					one: '• reopen yes: öffnet diesen Chat wieder',
+					several: '• reopen yes: öffnet alle diese Chats wieder'
+				},
+				some: '• reopen 1 2: öffnet nur die Chats mit diesen Nummern wieder',
+				newWords: '• reopen new <Text>: ersetzt die Nachricht im neuen Chat',
+				oldWords: '• reopen old <Text>: ersetzt die Nachricht im alten Chat',
+				groups:
+					'Ihre Gruppenchats werden nicht übernommen: Bitten Sie einen Partner, Ihr Gastkonto dort hinzuzufügen.'
+			},
+			lost: (chats, formats) =>
+				`Keines Ihrer Gastkonten kann diese Chats übernehmen: ${formats.list(chats)}.`,
+			wrongNumber: (count, formats) =>
+				`Eine dieser Nummern steht nicht in der Liste: Antworten Sie mit Nummern von 1 bis ${formats.count(count)} oder mit „reopen yes“.`,
+			started: (count, formats) =>
+				count === 1
+					? 'Die Bridge öffnet diesen Chat wieder: Ich antworte Ihnen, sobald es erledigt ist.'
+					: `Die Bridge öffnet ${formats.count(count)} Chats wieder: Ich antworte Ihnen, sobald es erledigt ist.`,
+			running: (left, formats) =>
+				`Die Bridge öffnet Ihre Chats bereits wieder, es fehlen noch ${formats.count(left)}: Ich antworte Ihnen, sobald es erledigt ist.`,
+			done: {
+				reopened: (count, formats) =>
+					count === 1
+						? 'Ein Chat läuft über Ihr Gastkonto weiter, in seinem neuen Raum.'
+						: `${formats.count(count)} Chats laufen über Ihre Gastkonten weiter, jeder in seinem neuen Raum.`,
+				none: 'Es wurde kein Chat wieder geöffnet.',
+				notTold: (chats, formats) =>
+					`Wieder geöffnet, aber Ihre erste Nachricht ist nicht in Teams angekommen, oder Teams hat sie nicht bestätigt: ${formats.list(chats)}. Schreiben Sie in deren neuem Raum: Diese Personen wissen noch nicht, dass der Chat dort weitergeht.`,
+				notOpened: (chats, formats) =>
+					`Nicht wieder geöffnet: ${formats.list(chats)}. Senden Sie erneut „reopen“, um es noch einmal zu versuchen.`
+			},
+			unnamedChat: 'ein Chat ohne Namen',
+			others: (count, formats) =>
+				count === 1 ? 'ein weiterer' : `${formats.count(count)} weitere`,
+			messages: {
+				inNewChat:
+					'Guten Tag, ich schreibe Ihnen ab jetzt in diesem Chat: Bitte antworten Sie mir hier.',
+				inOldChat:
+					'Guten Tag, ich werde diesen Chat bald nicht mehr lesen. Ich habe Ihnen soeben in einem neuen Chat geschrieben: Bitte antworten Sie mir dort.'
+			}
 		},
 		messages: {
 			failed: 'Diese Nachricht konnte nicht an Teams gesendet werden.',

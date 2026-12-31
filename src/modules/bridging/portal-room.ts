@@ -117,6 +117,8 @@ export interface PortalRoom {
 	// The Teams user, lowercased, whose ghost created a 1:1's room; null for a group's room, which the
 	// bridge bot created, and for a 1:1's the bridge opened before #40.
 	readonly teamsUserId: string | null;
+	// The tenant of that Teams user, null as well for a 1:1's the bridge opened before #591.
+	readonly teamsTenantId: string | null;
 	// Whether the ghost that created a 1:1's room handed it to the bridge bot, to leave it for the
 	// internal user who linked (#17): the bot, which holds the room's power since, reads its events
 	// and removes its members, as it does in a group's room. A ghost that comes back, when that
@@ -135,17 +137,19 @@ export async function fetchPortalRoom(
 			chatType: portalRooms.chatType,
 			encryptedAt: portalRooms.encryptedAt,
 			teamsUserId: portalRooms.teamsUserId,
+			teamsTenantId: portalRooms.teamsTenantId,
 			handedToBotAt: portalRooms.handedToBotAt
 		})
 		.from(portalRooms)
 		.where(eq(portalRooms.teamsChatId, teamsChatId));
 	if (room === undefined) return null;
-	const { roomId, chatType, encryptedAt, teamsUserId, handedToBotAt } = room;
+	const { roomId, chatType, encryptedAt, teamsUserId, teamsTenantId, handedToBotAt } = room;
 	return {
 		roomId,
 		chatType,
 		isEncrypted: encryptedAt !== null,
 		teamsUserId,
+		teamsTenantId,
 		isHandedToBot: handedToBotAt !== null
 	};
 }
@@ -254,6 +258,7 @@ export async function ensurePortalRoom(
 	if (stored?.isEncrypted === true) {
 		return { ok: false, step: 'encrypted', roomId: room.value };
 	}
+	if (stored?.teamsTenantId === null) await saveTeamsTenant(deps.database, chatId, member);
 	const roomIds = { ...ids, roomId: room.value };
 	if (stored?.isHandedToBot === true) {
 		const back = await ensureGhostBack(deps, ghost, roomIds);
@@ -930,7 +935,8 @@ async function ensureRoom(
 			internalUserId: link.matrixUserId,
 			accountKind: link.kind,
 			accountTenantId: link.tenantId,
-			teamsUserId: member.teamsUserId.toLowerCase()
+			teamsUserId: member.teamsUserId.toLowerCase(),
+			teamsTenantId: member.tenantId.toLowerCase()
 		};
 		await saveNewPortalRoom(
 			deps.database,
@@ -949,9 +955,27 @@ async function ensureRoom(
 type OneOnOneMembers = Required<
 	Pick<
 		typeof portalRooms.$inferInsert,
-		'internalUserId' | 'accountKind' | 'accountTenantId' | 'teamsUserId'
+		'internalUserId' | 'accountKind' | 'accountTenantId' | 'teamsUserId' | 'teamsTenantId'
 	>
 >;
+
+// A 1:1's room that the bridge opened before it kept the tenant of its Teams user learns it from the
+// next message that finds it.
+async function saveTeamsTenant(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	member: ChatMember
+): Promise<void> {
+	await database.db
+		.update(portalRooms)
+		.set({ teamsTenantId: member.tenantId.toLowerCase() })
+		.where(
+			and(
+				eq(portalRooms.teamsChatId, teamsChatId),
+				eq(portalRooms.teamsUserId, member.teamsUserId.toLowerCase())
+			)
+		);
+}
 
 // Records the portal room the homeserver just created for the chat, which waits for its opening
 // notice, and for its history while that is pending; a 1:1's with its members, a group's without.

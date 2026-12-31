@@ -12,14 +12,17 @@ import {
 	type Worker
 } from '../infra/worker.js';
 import {
+	findNoticeMessages,
 	findNoticeRooms,
 	parseNotice,
 	renderNotice,
+	type MessageBodies,
 	type Notice,
 	type NoticeAudience,
 	type RoomNames
 } from '../notices.js';
 import type { HomeserverCallResult, HomeserverGateway, HomeserverResult } from './gateway.js';
+import { fetchMessageText } from './message-text.js';
 import { homeserverOutbox } from './schema.js';
 
 const RELAY_LOCK = 'twake-teams-connect:homeserver-outbox';
@@ -294,10 +297,12 @@ async function postNotice(
 	if (notice === null) return null;
 	const names = await fetchRoomNames(gateway, findNoticeRooms(notice));
 	if (!names.ok) return names;
+	const bodies = await fetchMessageBodies(gateway, row.roomId, findNoticeMessages(notice));
+	if (!bodies.ok) return bodies;
 	const language = await fetchNoticeLanguage(readAudience(row));
 	return gateway.sendNotice(
 		row.roomId,
-		renderNotice(notice, language, names.value),
+		renderNotice(notice, language, names.value, bodies.value),
 		row.matrixTransactionId,
 		row.inReplyTo,
 		null
@@ -329,6 +334,22 @@ async function fetchRoomNames(
 		}
 	}
 	return { ok: true, value: names };
+}
+
+// The bodies of the messages of its own room that a notice shows, read as the names are: a message
+// that holds no text any more, or that the homeserver refuses for good, has none.
+async function fetchMessageBodies(
+	gateway: Pick<HomeserverGateway, 'fetchEvent'>,
+	roomId: string,
+	eventIds: readonly string[]
+): Promise<HomeserverResult<MessageBodies>> {
+	const bodies = new Map<string, string | null>();
+	for (const eventId of eventIds) {
+		const body = await fetchMessageText(gateway, roomId, eventId);
+		if (!body.ok) return body;
+		bodies.set(eventId, body.value);
+	}
+	return { ok: true, value: bodies };
 }
 
 // A notice queued before its audience was kept has none, and speaks to the room.

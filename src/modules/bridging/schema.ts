@@ -37,6 +37,10 @@ export const portalRooms = pgTable(
 		accountKind: text('account_kind', { enum: LINK_KINDS }),
 		accountTenantId: uuid('account_tenant_id'),
 		teamsUserId: text('teams_user_id'),
+		// The tenant of that Teams user, lowercased, where a guest account of the internal user reaches
+		// them (#591). Null as the user is, and for a 1:1's the bridge opened before it was kept, until
+		// the next message that finds the room.
+		teamsTenantId: text('teams_tenant_id'),
 		// The room of a guest account's 1:1 the bridge bot pointed this room to, once (#40).
 		pointedRoomId: text('pointed_room_id'),
 		// When the ghost that created a 1:1's room gave the bridge bot the room's power, to leave it for

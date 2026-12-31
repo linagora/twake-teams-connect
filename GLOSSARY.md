@@ -161,6 +161,10 @@ _Avoid_: group room, group conversation
 An internal user's `add <email>` that the bridge bot took and has yet to end, once the bridge added the person the address names to a group the internal user is in, or found it could not. It lists the internal user's groups first, and asks which one when there are several, which a number answers within fifteen minutes. The person is added through the one link that reaches the group's chat. French: demande d'ajout.
 _Avoid_: invite, add order
 
+**Reopening**:
+The opening, through a guest account of an internal user, of a 1:1 they have through their licensed account, with the same Teams user, so that it goes on once the Teams licence is given back. An internal user asks the bridge bot for it with `reopen`, and gets an offer first: the chats their guest accounts reach, and the two messages the bridge would write in their name, one in each new chat and one in the old. Nothing leaves before they confirm the offer. French: réouverture.
+_Avoid_: migration, transfer, chat move
+
 **Member change**:
 An invite of a ghost or of an internal user with a link into a group's portal room, or the removal of a member from it, that an internal user makes and the bridge carries to the Teams chat through that user's link; or the addition of the person an add request names by address, which no invite carries. French: changement de membres.
 _Avoid_: membership sync, member update

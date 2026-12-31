@@ -129,6 +129,8 @@ Un audit externe est une condition de la généralisation, pas du pilote ([déci
 | Tous à la fois, juste après un redémarrage de 2 secondes | En 10 secondes |
 | Tous à la fois, le premier jour : chacun ouvre un salon | En 40 secondes |
 
+**Vingt personnes qui rouvrent dix discussions chacune au même moment**, avant de rendre leur licence, ont été mesurées de même le 2026-12-31. Les 200 discussions ont continué par les comptes invités en un peu plus de quatre minutes, sans arrêter les échanges des autres : la moitié de leurs messages sont passés en moins d'une seconde dans chaque sens, le plus lent en 17 secondes. Le bridge a occupé 133 Mio à la fin et 23 connexions à Postgres au plus.
+
 **Postgres limite avant la mémoire.** OVHcloud accepte une centaine de connexions pour 4 Go de mémoire ([deploy.md](deploy.md#a-managed-postgres)) : trois bridges aussi chargés à la fois les prennent presque toutes. Le pilote n'en a qu'un ; prendre un plus gros serveur avant d'en réunir une dizaine.
 
 Ces temps ne comptent ni ceux de Microsoft ni ceux du réseau : le pilote les mesure. Côté Microsoft, une application envoie 20 messages par seconde dans un tenant et un par seconde et par personne ([étude](feasibility.md), §4.10), loin de ce qu'écrivent 200 personnes.

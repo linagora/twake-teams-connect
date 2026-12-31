@@ -21,6 +21,7 @@ const HELP_IN_GERMAN = [
 	'• status: zeigt den Zustand Ihrer Verknüpfungen, Mandant für Mandant',
 	'• chat <E-Mail> [<E-Mail> ...]: öffnet einen Microsoft-Teams-Chat mit diesen Personen',
 	'• add <E-Mail>: fügt diese Person einer Ihrer mit Microsoft Teams verbundenen Gruppen hinzu',
+	'• reopen: öffnet die Chats Ihres lizenzierten Kontos über Ihre Gastkonten wieder',
 	'• help: zeigt diese Hilfe an'
 ].join('\n');
 const TOPIC_IN_GERMAN =
