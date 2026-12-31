@@ -25,41 +25,47 @@ env:
 
 jobs:
   # Only an image the development stack ran, and the console's journeys, is pushed (ADR 068): it is
-  # built once and loaded into the runner's Docker, where the stack runs it, then the journeys, and
-  # from where main pushes it, as latest and as sha- followed by the commit's first seven
-  # characters, the tag a deployment pins, then the chart of the same commit, which names that
-  # image. One job does it all, so that a run waits once for a runner.
+  # built once and loaded into the runner's Docker, where the stack runs it, then the journeys. This
+  # job fetches tools and runs the repository's dependencies, so that its token reads and cannot
+  # write a package. On main it ends by handing that very image, and the chart, over to publish.
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
     steps:
-      # The job's token may write packages: it stays out of reach of the tools the steps below fetch
-      # and run.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       # The chart's check comes first: nothing is built, and main publishes neither the image nor
       # the chart, unless it passes.
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+      # Each release is checked against the digest that its project publishes in its own checksums
+      # file, kubeconform's CHECKSUMS and Prometheus' sha256sums.txt, so that a release that is
+      # replaced after these lines were written does not run in CI. A new version changes its URL
+      # and its digest together.
       - run: |
-          curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz |
-            tar -xz -C "$RUNNER_TEMP" kubeconform
-          curl -sSfL https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-3.17.0.linux-amd64.tar.gz |
-            tar -xz -C "$RUNNER_TEMP" --strip-components=1 prometheus-3.17.0.linux-amd64/promtool
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/tools"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/kubeconform.tar.gz" \
+            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          sha256sum --check --quiet <<< "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  $RUNNER_TEMP/kubeconform.tar.gz"
+          tar -xz -C "$RUNNER_TEMP/tools" -f "$RUNNER_TEMP/kubeconform.tar.gz" kubeconform
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/prometheus.tar.gz" \
+            https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-3.17.0.linux-amd64.tar.gz
+          sha256sum --check --quiet <<< "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427  $RUNNER_TEMP/prometheus.tar.gz"
+          tar -xz -C "$RUNNER_TEMP/tools" --strip-components=1 -f "$RUNNER_TEMP/prometheus.tar.gz" \
+            prometheus-3.17.0.linux-amd64/promtool
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - run: charts/check-chart.sh
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.IMAGE }}
           tags: |
             type=sha,prefix=sha-
             type=raw,value=latest
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           load: true
@@ -95,7 +101,7 @@ jobs:
       # The console's journeys run against this image too, as a deployment runs it: its own command
       # and console, as non-root on a read-only root filesystem, with the fakes of what the platform
       # meets (console/e2e). The stack's own sources and harness need the platform's dependencies.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -120,7 +126,7 @@ jobs:
         run: ./scripts/stop.sh
         working-directory: console/e2e
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: console-journeys
           path: |
@@ -128,22 +134,61 @@ jobs:
             console/e2e/test-results
             console/e2e/.stack/stack.log
           if-no-files-found: ignore
+      # What main publishes is this image as the stack and the journeys ran it, and the chart that
+      # was checked above, in one directory: the image saved and compressed once, since a second
+      # build could differ from the one that passed. A pull request makes them too, so that it shows
+      # at once, and not on main, that the image saves and the chart packages. The chart's version is
+      # 0.1.0-sha- and the seven characters of the commit, its appVersion the image's tag, as
+      # twake-harness does, so no later build changes what a deployment pinned.
+      - env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        shell: bash
+        run: |
+          commit="${GITHUB_SHA::7}"
+          mkdir "$RUNNER_TEMP/handover"
+          mapfile -t tags <<< "$TAGS"
+          docker save "${tags[@]}" | zstd -T0 -3 -o "$RUNNER_TEMP/handover/image.tar.zst"
+          helm package charts/twake-teams-connect --version "0.1.0-sha-$commit" \
+            --app-version "sha-$commit" --destination "$RUNNER_TEMP/handover"
+          ls -l "$RUNNER_TEMP/handover"
       - if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: handover
+          path: ${{ runner.temp }}/handover
+          if-no-files-found: error
+          retention-days: 1
+          # Both files are compressed already: the artifact's own zip would only take time.
+          compression-level: 0
+
+  # The only job that may write a package. It runs what the job above handed over, the registry's
+  # login and the pushes, and nothing else: it fetches no tool, and runs no code of the repository
+  # beside its token (test/workflows.test.ts). It pushes the image, then the chart that names it.
+  publish:
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: handover
+          path: ${{ runner.temp }}/handover
+      - run: zstd -dc "$RUNNER_TEMP/handover/image.tar.zst" | docker load
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - if: github.event_name == 'push'
-        run: docker push --all-tags "$IMAGE"
-      # As twake-harness does: the chart's version is 0.1.0-sha- and the seven characters, its
-      # appVersion the image's tag, so no later build changes what a deployment pinned.
-      - if: github.event_name == 'push'
+      - run: docker push --all-tags "$IMAGE"
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           commit="${GITHUB_SHA::7}"
-          helm package charts/twake-teams-connect --version "0.1.0-sha-$commit" \
-            --app-version "sha-$commit" --destination "$RUNNER_TEMP/chart"
           helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
-          helm push "$RUNNER_TEMP/chart/twake-teams-connect-0.1.0-sha-$commit.tgz" oci://ghcr.io/linagora
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          helm push "$RUNNER_TEMP/handover/twake-teams-connect-0.1.0-sha-$commit.tgz" oci://ghcr.io/linagora
