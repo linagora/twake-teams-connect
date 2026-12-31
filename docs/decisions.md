@@ -4396,3 +4396,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the agent on 2026-12-31, as the maintainer decided for domutils on 2026-12-23; to be confirmed by the maintainer
 - Why: only glob 15.0.5 fixes the third, and `@sentry/bundler-plugins`, its latest 11.30.0 included, asks for glob 14. Those plugins serve a bundler, which no service here uses: the SDK started and sent an error without loading glob. The audit otherwise stops every check before its tests.
 - Scope: `package-lock.json`, `.github/tolerated-advisories`.
+
+## 2026-12-31, [Security] The work that one Teams message or one command asks of the bridge is bounded
+
+- Decision: the plain text of a Teams message is computed in a time that follows the message's size, whatever its shape. The conversion keeps, as the text grows, whether it stands at the start of a line, and never reads again what it has written. A list nested deeper than eight levels indents its items as the eighth does.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge relays the notifications one at a time and a liveness probe ends a process that does not answer: the conversion of one message must not hold it for longer than the message's size asks. Teams takes "approximately 100 KB per post" ([Limits and specifications for Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams), updated 2026-12-15, read 2026-12-31), and `test/plain-text.test.ts` converts one of that size, in each shape that was measured, in well under a second.
+- Limits: a list nested past eight levels shows its deeper items at the eighth level's indentation: the text of the message and its order stay.
+- Scope: `src/modules/bridging/text.ts`, `test/plain-text.test.ts`, `docs/architecture.md`.
