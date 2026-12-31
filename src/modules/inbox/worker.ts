@@ -71,6 +71,7 @@ interface InboxEntry {
 	readonly chatId: string | null;
 	readonly messageId: string | null;
 	readonly attempts: number;
+	readonly interruptedRuns: number;
 	readonly teamsFailedAt: Date | null;
 	readonly receivedAt: Date;
 }
@@ -115,6 +116,7 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 			chatId: inbox.chatId,
 			messageId: inbox.messageId,
 			attempts: inbox.attempts,
+			interruptedRuns: inbox.interruptedRuns,
 			teamsFailedAt: inbox.teamsFailedAt,
 			receivedAt: inbox.receivedAt,
 			nextAttemptAt: inbox.nextAttemptAt
@@ -133,6 +135,7 @@ async function fetchDueChatHeads(deps: InboxWorkerDeps): Promise<InboxEntry[]> {
 			chatId: heads.chatId,
 			messageId: heads.messageId,
 			attempts: heads.attempts,
+			interruptedRuns: heads.interruptedRuns,
 			teamsFailedAt: heads.teamsFailedAt,
 			receivedAt: heads.receivedAt
 		})
@@ -162,12 +165,35 @@ async function handleEntry(
 	);
 	const mayWait: MayWait = (cause) => computeEntryNextAttempt(deps, entry, cause).delayMs !== null;
 	await withLogContext({ correlationId }, async () => {
+		// A run that ends with the process leaves no failure for postpone to count, so each run is counted
+		// before its work. An entry whose runs ended so as often as the retry bounds allow attempts ends
+		// failed without another, as one past those bounds does.
+		if (entry.interruptedRuns >= deps.retries.maxAttempts) {
+			await finish(deps, entry, FAILED, {
+				...ids,
+				...(target.kind === 'message' ? { messageId: target.messageId } : {}),
+				reason: 'handling ended the process',
+				attempts: entry.interruptedRuns
+			});
+			return;
+		}
 		try {
 			await withChatLock(deps.database, chatId, async () => {
+				await countRun(deps, entry);
+				// An entry works for as long as a pass takes entries, halfway to being stuck, whatever its
+				// number of images and files. A stop of the bridge does not cut it short: the images it
+				// left unread would never be read.
+				const isOutOfTime = makePassDeadline(deps.stuckAfterMs, () => false);
 				const { linkId, receivedAt } = entry;
 				const handling: Handling =
 					target.kind === 'recent_chat'
-						? await openRecentChat(deps, { linkId, chatId, receivedAt }, accesses, mayWait)
+						? await openRecentChat(
+								deps,
+								{ linkId, chatId, receivedAt },
+								accesses,
+								mayWait,
+								isOutOfTime
+							)
 						: await bridgeNotifiedMessage(
 								deps,
 								{
@@ -178,7 +204,8 @@ async function handleEntry(
 									receivedAt
 								},
 								accesses,
-								mayWait
+								mayWait,
+								isOutOfTime
 							);
 				switch (handling.kind) {
 					case 'postponed':
@@ -186,6 +213,7 @@ async function handleEntry(
 						return;
 					case 'waiting':
 						// The link is broken: the inbox passes its notifications over until the relink.
+						await clearRuns(deps, entry);
 						deps.logger.info({ ...ids, ...handling.ids }, 'notification waits for a relink');
 						return;
 					case 'handled':
@@ -203,6 +231,20 @@ async function handleEntry(
 			await postpone(deps, entry, { reason: 'error', call: null }, ids);
 		}
 	});
+}
+
+// Counts the run before its work starts: a run that ends with the process records nothing, and the
+// next start reads the count.
+async function countRun(deps: InboxWorkerDeps, entry: InboxEntry): Promise<void> {
+	await deps.database.db
+		.update(inbox)
+		.set({ interruptedRuns: sql`${inbox.interruptedRuns} + 1` })
+		.where(eq(inbox.id, entry.id));
+}
+
+// A run that returned is no run that ended with the process: the runs before it are no longer counted.
+async function clearRuns(deps: InboxWorkerDeps, entry: InboxEntry): Promise<void> {
+	await deps.database.db.update(inbox).set({ interruptedRuns: 0 }).where(eq(inbox.id, entry.id));
 }
 
 // What a notification ends with: its outcome, the message it relayed, the images it handled, and
@@ -281,7 +323,12 @@ async function postpone(
 	}
 	await deps.database.db
 		.update(inbox)
-		.set({ attempts, nextAttemptAt: new Date(Date.now() + delayMs), teamsFailedAt })
+		.set({
+			attempts,
+			nextAttemptAt: new Date(Date.now() + delayMs),
+			teamsFailedAt,
+			interruptedRuns: 0
+		})
 		.where(eq(inbox.id, entry.id));
 	countRetry(deps.metrics, call);
 	deps.logger.warn({ ...ids, reason, attempts, delayMs }, 'notification postponed');

@@ -69,6 +69,7 @@ import {
 	type PortalRoomOpening
 } from './portal-room.js';
 import { makeEventReader, makePosterOfSender, makeRedactorOfSender } from './posters.js';
+import { makeReadBudget, type IsOutOfTime } from './read-budget.js';
 import {
 	NO_REACTION_CHANGES,
 	countReactionsTakenBack,
@@ -87,7 +88,13 @@ import {
 	type MayWait,
 	type TemporaryFailure
 } from './retry.js';
-import { isShownAsImage, uploadFiles, type PendingFile } from './teams-files.js';
+import {
+	findImageExtension,
+	isShownAsImage,
+	MAX_FILES_READ,
+	uploadFiles,
+	type PendingFile
+} from './teams-files.js';
 import { computePlainText } from './text.js';
 
 // How lately Teams created a message the bridge never relayed for an update of it to show it: the
@@ -96,11 +103,17 @@ import { computePlainText } from './text.js';
 // link or its portal room.
 const RECENT_UPDATE_MS = 10 * 60_000;
 
-// The extension of an image's file name is its media type's subtype, but for these.
-const IMAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
-	['jpeg', 'jpg'],
-	['svg+xml', 'svg']
-]);
+// The most images the bridge reads for one message. Microsoft documents no bound for the images a
+// chat message holds (Microsoft Learn, "Limits and specifications for Microsoft Teams", read
+// 2026-12-31) but the 100 KB of a post, which leaves room for hundreds of image tags: the bridge
+// spaces the reads of one chat by 1.2 seconds, so that 20 take about 25 seconds. The others are told
+// as not shown.
+const MAX_IMAGES_READ = 20;
+
+// The most files a notice names as not shown: the bound of those read, so that a message with more
+// attachments than Teams lets one carry keeps its notice within what the homeserver takes. The others
+// are told with the notice of the attachments the bridge shows nothing of.
+const MAX_FILES_NAMED = MAX_FILES_READ;
 
 export const NOTIFICATION_OUTCOMES = [
 	'relayed',
@@ -238,6 +251,8 @@ interface RelayedMessage {
 	readonly unshownAttachments: number;
 	readonly inReplyTo: string | null;
 	readonly mayWait: MayWait;
+	// Whether the time its notification may take is used, after which no image or file is read.
+	readonly isOutOfTime: IsOutOfTime;
 	// The time its events carry: Teams' for a message of the history a portal room opens with (#98),
 	// null for the homeserver's.
 	readonly sentAt: Date | null;
@@ -312,7 +327,8 @@ export async function bridgeNotifiedMessage(
 	deps: TeamsToMatrixDeps,
 	notified: NotifiedMessage,
 	accesses: AccessCache,
-	mayWait: MayWait
+	mayWait: MayWait,
+	isOutOfTime: IsOutOfTime
 ): Promise<Handling> {
 	const ids: LogIds = { linkId: notified.linkId, messageId: notified.messageId };
 	const isChange = notified.changeType === 'updated' || notified.changeType === 'deleted';
@@ -442,6 +458,7 @@ export async function bridgeNotifiedMessage(
 			listedBefore: message.createdAt,
 			hasOpenRoom: portalRoom !== null,
 			mayWait,
+			isOutOfTime,
 			ids
 		};
 		const held = await importHistory(deps, historySource);
@@ -464,6 +481,7 @@ export async function bridgeNotifiedMessage(
 		unshownAttachments,
 		inReplyTo,
 		mayWait,
+		isOutOfTime,
 		sentAt: null,
 		historyState: 'imported',
 		ids
@@ -544,6 +562,7 @@ interface HistorySource {
 	// chat, which no ghost posts.
 	readonly hasOpenRoom: boolean;
 	readonly mayWait: MayWait;
+	readonly isOutOfTime: IsOutOfTime;
 	readonly ids: LogIds;
 }
 
@@ -621,7 +640,8 @@ export async function openRecentChat(
 	deps: TeamsToMatrixDeps,
 	recent: RecentChat,
 	accesses: AccessCache,
-	mayWait: MayWait
+	mayWait: MayWait,
+	isOutOfTime: IsOutOfTime
 ): Promise<Handling> {
 	const { linkId, chatId } = recent;
 	const ids: LogIds = { linkId };
@@ -649,6 +669,7 @@ export async function openRecentChat(
 		listedBefore: recent.receivedAt,
 		hasOpenRoom: existing !== null,
 		mayWait,
+		isOutOfTime,
 		ids
 	};
 	const held = await importHistory(deps, source);
@@ -728,6 +749,7 @@ async function importHistoryMessage(
 			message.quotedMessageIds
 		),
 		mayWait: source.mayWait,
+		isOutOfTime: source.isOutOfTime,
 		sentAt: message.createdAt,
 		historyState: 'pending',
 		ids
@@ -1071,10 +1093,13 @@ async function relay(
 	if (firstMissedFile !== undefined) {
 		notices.push({
 			key: firstMissedFile.key,
-			notice: { kind: 'filesNotShown', names: missedFiles.map(({ file }) => file.name) }
+			notice: {
+				kind: 'filesNotShown',
+				names: missedFiles.slice(0, MAX_FILES_NAMED).map(({ file }) => file.name)
+			}
 		});
 	}
-	if (relayed.unshownAttachments > 0) {
+	if (relayed.unshownAttachments > 0 || missedFiles.length > MAX_FILES_NAMED) {
 		notices.push({ key: 'attachments', notice: { kind: 'attachmentsNotShown' } });
 	}
 	const noticeIds: string[] = [];
@@ -1482,18 +1507,31 @@ function makeHandledImage(
 // server error, postpones the message while its notification may wait, and is missed past its
 // bounds, so that the rest of the message crosses; an upload the homeserver did not answer
 // postpones it with no bound. A read whose access token Microsoft refused broke the link: the
-// message waits for the relink.
+// message waits for the relink. Images beyond the bound of a message, or that come when the time of
+// its notification is used, are missed with no call to Microsoft.
 async function uploadImages(
 	deps: TeamsToMatrixDeps,
 	source: ImageSource
 ): Promise<UploadedImages | Postponed | Waiting> {
 	const uploaded: UploadedImage[] = [];
 	const missed: PendingImage[] = [];
+	const budget = makeReadBudget(MAX_IMAGES_READ, source.isOutOfTime);
 	for (const pending of source.images) {
+		if (!budget.take()) {
+			missed.push(pending);
+			continue;
+		}
 		const upload = await uploadImage(deps, source, pending);
 		if (upload.kind === 'postponed' || upload.kind === 'waiting') return upload;
 		if (upload.kind === 'missed') missed.push(pending);
 		else uploaded.push({ ...pending, upload: upload.image });
+	}
+	const unread = budget.summarize(source.images.length);
+	if (unread !== null) {
+		deps.logger.warn(
+			{ ...source.ids, images: source.images.length, unread: unread.count, reason: unread.reason },
+			'images left unread'
+		);
 	}
 	return { kind: 'uploaded', uploaded, missed };
 }
@@ -1516,7 +1554,7 @@ async function uploadImage(
 	}
 	const fileName = makeImageFileName(index, read.value.contentType);
 	if (fileName === null) {
-		deps.logger.warn({ ...imageIds, failure: 'not an image' }, 'image not read');
+		deps.logger.warn({ ...imageIds, failure: 'not a type shown as an image' }, 'image not read');
 		return MISSED;
 	}
 	const upload = await deps.gateway.uploadMedia(poster, { ...read.value, fileName });
@@ -1532,13 +1570,11 @@ async function uploadImage(
 	return MISSED;
 }
 
-// The image's file name, after its place in the message and its media type's subtype; null for
-// content of another type than an image.
+// The image's file name, after its place in the message and its media type; null for content of a
+// type that the portal room does not show as an image.
 function makeImageFileName(index: number, contentType: string): string | null {
-	const [type, subtype = ''] = contentType.split('/');
-	if (type !== 'image' || subtype === '') return null;
-	const extension = IMAGE_EXTENSIONS.get(subtype) ?? subtype.replace(/[^a-z0-9]/g, '');
-	return `image-${index + 1}.${extension}`;
+	const extension = findImageExtension(contentType);
+	return extension === null ? null : `image-${index + 1}.${extension}`;
 }
 
 function toImageMessage(

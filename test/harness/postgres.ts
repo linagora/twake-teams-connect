@@ -1250,6 +1250,49 @@ export async function withRoomReviewsHeld<T>(url: string, work: () => Promise<T>
 	});
 }
 
+// What the inbox keeps of a Teams message's notification: where it stands, and the runs counted
+// for it.
+export interface InboxEntryRow {
+	readonly state: string;
+	readonly attempts: number;
+	readonly interruptedRuns: number;
+}
+
+export async function fetchInboxEntries(url: string, messageId: string): Promise<InboxEntryRow[]> {
+	return withConnection(url, async (sql) => {
+		const rows = await sql<{ state: string; attempts: number; interrupted_runs?: number }[]>`
+			select * from inbox where kind = 'notification' and message_id = ${messageId} order by id
+		`;
+		return rows.map((row) => ({
+			state: row.state,
+			attempts: row.attempts,
+			interruptedRuns: row.interrupted_runs ?? 0
+		}));
+	});
+}
+
+// The advisory lock under which the refreshes of one link take turns, copied from
+// src/modules/link/access.ts as the inbox's is. A test that holds a link's turn fails once this key
+// drifts from the bridge's.
+function makeLinkLockName(linkId: string): string {
+	return `twake-teams-connect:link:${linkId}`;
+}
+
+// Runs the work while the test holds a link's turn to refresh its access, as a refresh in progress
+// does: whatever of the bridge needs a new access token for the link waits for it, before any call
+// to Microsoft, and the connection, which holds the lock, ends with the work, whatever its outcome.
+export async function withLinkHeld<T>(
+	url: string,
+	linkId: string,
+	work: () => Promise<T>
+): Promise<T> {
+	const name = makeLinkLockName(linkId);
+	return withConnection(url, async (sql) => {
+		await sql`select pg_advisory_lock(hashtextextended(${name}, 0))`;
+		return work();
+	});
+}
+
 // How many reviews of the chat's portal room wait to be made.
 export async function fetchRoomReviewCount(url: string, chatId: string): Promise<number> {
 	return withConnection(url, async (sql) => {

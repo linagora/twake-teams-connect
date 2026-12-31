@@ -1,0 +1,1 @@
+ALTER TABLE "inbox" ADD COLUMN "interrupted_runs" integer DEFAULT 0 NOT NULL;

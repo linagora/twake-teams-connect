@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Config } from '../config.js';
 import { CATALOGUES } from '../i18n/catalogue.js';
 import type { Language } from '../i18n/languages.js';
+import { readBodyUpTo } from '../infra/body.js';
 import { summarizeError, type LogIds } from '../infra/errors.js';
 import {
 	DOUBLE_PUPPET_MARK,
@@ -1351,12 +1352,7 @@ async function fetchMedia(
 			await response.body?.cancel();
 			return { ok: false, failure: classifyStatus(response.status) };
 		}
-		const declared = Number(response.headers.get('content-length') ?? Number.NaN);
-		if (declared > maxBytes) {
-			await response.body?.cancel();
-			return { ok: true, value: { kind: 'too_large' } };
-		}
-		const bytes = await fetchBodyUpTo(response, maxBytes);
+		const bytes = await readBodyUpTo(response, maxBytes);
 		if (bytes === null) return { ok: true, value: { kind: 'too_large' } };
 		const [mediaType = ''] = (response.headers.get('content-type') ?? '').split(';');
 		return {
@@ -1407,7 +1403,10 @@ async function openMediaStream(
 }
 
 // The download URL of an mxc URI, or null for one the bridge does not download.
-function makeMediaDownloadUrl(config: Config, contentUri: string): string | null {
+export function makeMediaDownloadUrl(
+	config: Pick<Config, 'homeserverUrl'>,
+	contentUri: string
+): string | null {
 	const match = MXC_URI.exec(contentUri);
 	if (match === null) return null;
 	const [, serverName = '', mediaId = ''] = match;
@@ -1421,26 +1420,9 @@ function classifyStatus(status: number): HomeserverFailure {
 }
 
 // The bridge downloads an mxc URI only when its server name and its media id hold none but the
-// characters Synapse gives them, so that no path of the homeserver other than the media's own can be
-// reached through an event's content, such as `mxc://../config`.
-const MXC_URI = /^mxc:\/\/([A-Za-z0-9.:[\]-]+)\/([A-Za-z0-9_-]+)$/;
-
-// The body's bytes, or null once they pass the limit.
-async function fetchBodyUpTo(response: Response, maxBytes: number): Promise<Uint8Array | null> {
-	const reader = response.body?.getReader();
-	if (reader === undefined) return new Uint8Array();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for (let read = await reader.read(); !read.done; read = await reader.read()) {
-		total += read.value.byteLength;
-		if (total > maxBytes) {
-			await reader.cancel();
-			return null;
-		}
-		chunks.push(read.value);
-	}
-	return Buffer.concat(chunks);
-}
+// characters Synapse gives them, and its server name begins with none of its dots: the address made
+// of them stays under the homeserver's media path, whatever an event's content holds.
+const MXC_URI = /^mxc:\/\/([A-Za-z0-9:[\]-][A-Za-z0-9.:[\]-]*)\/([A-Za-z0-9_-]+)$/;
 
 function getLocalpart(userId: string): string {
 	return userId.slice(1, userId.indexOf(':'));

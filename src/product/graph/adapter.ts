@@ -4,6 +4,8 @@ import { callSpaced, makeSpacing } from '../../infra/spacing.js';
 import {
 	EDIT_SCOPES,
 	FILE_SCOPES,
+	MAX_READ_IMAGE_BYTES,
+	MAX_READ_PHOTO_BYTES,
 	PHOTO_SCOPES,
 	SIGN_IN_SCOPES,
 	isChatType,
@@ -656,7 +658,13 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 		readImage: async (access, chatId, messageId, imageId) => {
 			const path = `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/hostedContents/${encodeURIComponent(imageId)}/$value`;
 			const content = await callSpaced(imageReads, chatId, () =>
-				fetchGraphContent(deps, 'readImage', access.accessToken, { method: 'GET', path })
+				fetchGraphContent(
+					deps,
+					'readImage',
+					access.accessToken,
+					{ method: 'GET', path },
+					MAX_READ_IMAGE_BYTES
+				)
 			);
 			return content.ok ? content : toAdapterFailure(content.failure);
 		},
@@ -672,10 +680,13 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 			);
 			if (!item.ok) return toAdapterFailure(item.failure);
 			if (item.value.size > maxBytes) return UNSUPPORTED;
-			const content = await fetchGraphDownload(deps, 'readFile', access.accessToken, {
-				method: 'GET',
-				path: `${path}/content`
-			});
+			const content = await fetchGraphDownload(
+				deps,
+				'readFile',
+				access.accessToken,
+				{ method: 'GET', path: `${path}/content` },
+				maxBytes
+			);
 			return content.ok ? content : toAdapterFailure(content.failure);
 		},
 		// GET /users/{id}/photo/$value answers the photo's bytes, or 404 for a user without one: "If no
@@ -683,10 +694,13 @@ export function makeGraphAdapter(deps: MicrosoftDeps): TeamsAdapter {
 		// read 2026-12-07: docs/research/2026-12-07-beyond-plain-text.md, A.1). A guest account read a
 		// member's with User.ReadBasic.All, a JPEG (run R12, 2026-12-14).
 		readUserPhoto: async (access, user) => {
-			const content = await fetchGraphContent(deps, 'readUserPhoto', access.accessToken, {
-				method: 'GET',
-				path: `/users/${encodeURIComponent(user.teamsUserId)}/photo/$value`
-			});
+			const content = await fetchGraphContent(
+				deps,
+				'readUserPhoto',
+				access.accessToken,
+				{ method: 'GET', path: `/users/${encodeURIComponent(user.teamsUserId)}/photo/$value` },
+				MAX_READ_PHOTO_BYTES
+			);
 			return content.ok ? content : toAdapterFailure(content.failure);
 		},
 		listMembers: async (access, chatId) => {

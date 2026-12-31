@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import { isCertificateClient, type ConfidentialClient } from '../../config.js';
+import { readBodyUpTo } from '../../infra/body.js';
 import { readField, summarizeError } from '../../infra/errors.js';
 import type { Logger } from '../../infra/logger.js';
 import type { TeamsAppOperation } from '../../notification-service/product/port.js';
@@ -104,8 +105,11 @@ export interface GraphContent {
 
 const contentSchema = z.object({ bytes: z.instanceof(Uint8Array), contentType: z.string().min(1) });
 
-// How a successful answer's body is read: as JSON, or as content.
-type BodyReading = 'json' | 'content';
+// How a successful answer's body is read: as JSON, or as content of at most so many bytes.
+type BodyReading = 'json' | { readonly maxBytes: number };
+
+// What a content's body is once it goes past the bytes the caller takes: the answer says no more.
+const TOO_LARGE = Symbol('too large');
 
 interface RawAnswer {
 	readonly status: number;
@@ -188,14 +192,19 @@ export async function fetchGraph<S extends z.ZodType>(
 	return normalizeAnswer(deps, operation, answer, schema);
 }
 
+// A resource's content, read no further than maxBytes: a body that declares more, or that goes past
+// them as it is read, is a failure of kind tooLarge, which the caller never holds in memory.
 export async function fetchGraphContent(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	accessToken: string,
-	request: GraphRequest
+	request: GraphRequest,
+	maxBytes: number
 ): Promise<CallResult<GraphContent>> {
 	const url = makeGraphUrl(deps, request);
-	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request, 'content');
+	const answer = await fetchRawGraphAnswer(deps, operation, accessToken, url, request, {
+		maxBytes
+	});
 	return normalizeAnswer(deps, operation, answer, contentSchema);
 }
 
@@ -204,11 +213,16 @@ export async function fetchGraphContent(
 // header when you access the download URL" (Download driveItem content, updated 2025-08-27, read
 // 2026-12-12; run R3, 2026-12-12). The bridge follows the redirect itself, so that the link's token
 // goes to Graph only; the download URL, which carries its own authorization, stays out of the logs.
+// The file is read no further than maxBytes, whatever size its drive item gave before: its owner may
+// change it between the two calls. The host of the download is not Graph, and the link's token never
+// goes there: its 401 says nothing of the link's session, so it is an answer the bridge did not
+// expect, where Graph's own 401 refuses the token.
 export async function fetchGraphDownload(
 	deps: MicrosoftDeps,
 	operation: Operation,
 	accessToken: string,
-	request: GraphRequest
+	request: GraphRequest,
+	maxBytes: number
 ): Promise<CallResult<GraphContent>> {
 	const redirect = await fetchRawAnswer(deps, operation, makeGraphUrl(deps, request), {
 		method: request.method,
@@ -220,7 +234,10 @@ export async function fetchGraphDownload(
 	if (status !== 302 || location === null || !location.startsWith('https://')) {
 		return normalizeAnswer(deps, operation, redirect, contentSchema);
 	}
-	const download = await fetchRawAnswer(deps, operation, location, { method: 'GET' }, 'content');
+	const download = await fetchRawAnswer(deps, operation, location, { method: 'GET' }, { maxBytes });
+	if (!isNoAnswer(download) && download.status === 401) {
+		return reportUnexpected(deps, operation, download);
+	}
 	return normalizeAnswer(deps, operation, download, contentSchema);
 }
 
@@ -332,8 +349,8 @@ async function receiveAnswer(
 	try {
 		const response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 		const body =
-			reading === 'content' && response.ok
-				? await readContent(response)
+			reading !== 'json' && response.ok
+				? await readContent(response, reading.maxBytes)
 				: parseJson(await response.text());
 		return {
 			status: response.status,
@@ -414,6 +431,10 @@ function normalizeAnswer<S extends z.ZodType>(
 			}
 		};
 	}
+	if (answer.body === TOO_LARGE) {
+		deps.logger.warn({ operation, status, requestId }, 'microsoft gave a content past its bound');
+		return { ok: false, failure: { kind: 'tooLarge' } };
+	}
 	const parsed = schema.safeParse(answer.body);
 	return parsed.success
 		? { ok: true, value: parsed.data }
@@ -459,13 +480,15 @@ function describeError(body: unknown): DescribedError {
 	return { errorCodes: [] };
 }
 
-// The media type without its parameters, or an empty one, which the content's schema refuses.
-async function readContent(response: Response): Promise<GraphContent> {
+// The content's bytes, counted as they come, and the media type without its parameters, or an empty
+// one, which the content's schema refuses.
+async function readContent(
+	response: Response,
+	maxBytes: number
+): Promise<GraphContent | typeof TOO_LARGE> {
 	const [mediaType = ''] = (response.headers.get('content-type') ?? '').split(';');
-	return {
-		bytes: new Uint8Array(await response.arrayBuffer()),
-		contentType: mediaType.trim().toLowerCase()
-	};
+	const bytes = await readBodyUpTo(response, maxBytes);
+	return bytes === null ? TOO_LARGE : { bytes, contentType: mediaType.trim().toLowerCase() };
 }
 
 function parseJson(text: string): unknown {

@@ -275,6 +275,15 @@ export interface FileContent {
 // characters of base64, under it every way.
 export const MAX_SENT_IMAGE_BYTES = 3_000_000;
 
+// The largest image an adapter reads, a hosted content of a message, and the largest profile photo.
+// Microsoft documents no size for either read: Send chatMessage gives the 4 MB above for a hosted
+// content sent, and Get profilePhoto gives none (updated 2026-05-19 and 2025-11-24, read again
+// 2026-12-31). The bounds are the bridge's: several times what a client sends, since the bridge
+// holds each in memory, and a fraction of the 100 MiB a file takes. An adapter answers UNSUPPORTED
+// for one past its bound, which it does not read further than that.
+export const MAX_READ_IMAGE_BYTES = 25 * 1024 * 1024;
+export const MAX_READ_PHOTO_BYTES = 10 * 1024 * 1024;
+
 // A chat message as Teams stores it, with the images pasted in it. A system event, such as a
 // chat's creation or a member added, comes like a message, without a sender and with an
 // eventDetail (feasibility study, §8.4).
@@ -577,7 +586,8 @@ export interface TeamsAdapter {
 		messageId: string
 	): Promise<AdapterResult<TeamsMessage>>;
 	// receiveEvents: an image of the message, read as readMessage reads the message. Graph serves a
-	// chat's images at a limited rate, which the adapter keeps to.
+	// chat's images at a limited rate, which the adapter keeps to. UNSUPPORTED for an image larger
+	// than MAX_READ_IMAGE_BYTES, which the adapter does not read further than that.
 	readImage(
 		access: LinkAccess,
 		chatId: string,
@@ -585,7 +595,8 @@ export interface TeamsAdapter {
 		imageId: string
 	): Promise<AdapterResult<ImageContent>>;
 	// A file attached to a message, read with the access refreshFileAccess gave. UNSUPPORTED for a
-	// file larger than maxBytes, which the adapter does not download.
+	// file larger than maxBytes, which the adapter does not download, and does not read further than
+	// that whatever size its drive item gave.
 	readFile(
 		access: LinkAccess,
 		file: MessageFile,
@@ -594,7 +605,8 @@ export interface TeamsAdapter {
 	// A Teams user's profile photo, read with the access refreshPhotoAccess gave. NOT_FOUND for a
 	// Teams user without one, which Graph answered 404 ImageNotFound (run R12, 2026-12-14). What
 	// Graph answers for a Teams user out of the link account's directory, as a partner of another
-	// tenant, no run checked: the caller takes any failure for a photo it cannot show.
+	// tenant, no run checked: the caller takes any failure for a photo it cannot show, UNSUPPORTED
+	// for one larger than MAX_READ_PHOTO_BYTES included.
 	readUserPhoto(access: LinkAccess, user: TeamsUser): Promise<AdapterResult<ImageContent>>;
 	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link

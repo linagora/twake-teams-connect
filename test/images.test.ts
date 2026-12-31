@@ -16,6 +16,9 @@ import { waitForValue, waitUntil } from './harness/wait.js';
 // A GIF of one transparent pixel.
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
+// An SVG image, a type that a file crosses as a file and not as an image.
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+
 const ONE_IMAGE_NOT_SHOWN =
 	'Une image envoyée dans Teams n’a pas pu être transmise : ouvrez Teams pour la voir.';
 // Few enough attempts for a read Teams keeps throttling to reach its last within a test.
@@ -23,7 +26,19 @@ const RETRY_ATTEMPTS = 2;
 
 describe('images a Teams user pastes in a 1:1', () => {
 	const stack = useStack({
-		internalUsers: ['olga', 'paul', 'quinn', 'rita', 'sam', 'tess', 'uma', 'vic', 'wes', 'yan'],
+		internalUsers: [
+			'olga',
+			'paul',
+			'quinn',
+			'rita',
+			'sam',
+			'tess',
+			'uma',
+			'vic',
+			'wes',
+			'yan',
+			'zoe'
+		],
 		env: { TEAMS_RETRY_ATTEMPTS: String(RETRY_ATTEMPTS) }
 	});
 	// The tokens the bridge's refreshes got join the canaries before the logs of a test are checked,
@@ -110,6 +125,27 @@ describe('images a Teams user pastes in a 1:1', () => {
 			{ eventId: expect.any(String), body: ONE_IMAGE_NOT_SHOWN, inReplyTo: contents[0]?.eventId }
 		]);
 		await waitForRelayedCount(metricsUrl, relayed + 1);
+	});
+
+	it('cross as images only for the types a file crosses as an image of, and an SVG is told in the notice of the images that did not cross', async () => {
+		const { guest, teamsUser, chat } = await startChat(stack(), 'zoe', 'Edith');
+		const word = stack().logGuard.makeCanary();
+
+		await stack().simulator.postMessage(chat.id, teamsUser.id, `<p>${word}</p>`, [
+			{ id: stack().logGuard.makeCanary(), contentType: 'image/svg+xml', bytes: SVG },
+			{ id: stack().logGuard.makeCanary(), contentType: 'image/png', bytes: PNG }
+		]);
+		const room = await joinPortalRoom(guest);
+		const contents = await waitForContents(guest, room, 2);
+		const notices = await waitForNotices(stack(), guest, room);
+
+		expect(contents.map(({ content }) => [content['msgtype'], content['body']])).toEqual([
+			['m.text', word],
+			['m.image', 'image-2.png']
+		]);
+		expect(notices).toEqual([
+			{ eventId: expect.any(String), body: ONE_IMAGE_NOT_SHOWN, inReplyTo: contents[0]?.eventId }
+		]);
 	});
 
 	it('leave only the notice when a message holds nothing else and Teams will not serve its image, and post it once when Graph notifies the message again', async () => {

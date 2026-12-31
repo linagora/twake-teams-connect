@@ -4494,3 +4494,58 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: only glob 15.0.14 fixes it, and `@sentry/bundler-plugins` asks for glob 14. It is the same package, which no service loads, and the audit stops every check before its tests.
 - Limits: the ones of that entry.
 - Scope: `.github/tolerated-advisories`.
+
+## 2026-12-31, [Security] A notification whose handling keeps ending the process ends failed
+
+- Decision: a run of the inbox worker on a notification is counted before its work starts, and the count is cleared once the run returns. A notification whose runs ended with the process `TEAMS_RETRY_ATTEMPTS` times in a row ends failed at the bridge's next start, without another run of its work, as one past the retry bounds does.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge relays the notifications one at a time. The retry bounds count failures, and a run that ends with the process records none: counting the run before its work is what lets such a notification reach them, and the ones behind it go on.
+- Limits: the count is apart from the attempts, since a homeserver that does not answer keeps its notifications waiting without bound, and each run that returns clears it. The next reconciliation reads the message of a notification that ended this way again, as it does one past the retry bounds, and ends it the same way if its handling still ends the process.
+- Scope: `src/modules/inbox/worker.ts`, `src/modules/inbox/schema.ts`, `drizzle/0044_inbox_interrupted_runs.sql`, `test/notification-ends-process.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The bridge reads at most 20 images and 10 files of one Teams message
+
+- Decision: the bridge reads at most 20 inline images and 10 attached files of one Teams message, and none once its notification has worked for half of `WORKER_STUCK_SECONDS`, as long as a pass of the inbox worker takes notifications. The notices that already tell of an image or a file that did not cross tell of the ones it does not read, and the text crosses whatever their number. A message with more files than it may hold names the first ten in the notice of the files, and the others in the notice of an element that cannot be shown.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: Teams takes ten file attachments in a message and documents no limit for its images ([Limits and specifications for Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams), updated 2026-12-15, read 2026-12-31). The bridge spaces the reads of one chat by 1.2 seconds, so that 20 images ask about 25 seconds of the inbox worker, far under the time after which its liveness turns false, while every other chat waits for it.
+- Limits: an image or a file told as not shown is never read afterwards, even when Graph notifies the message again: the person opens Teams to see it. A stop of the bridge does not cut a notification's time short, since the images it left unread would never be read. A pass can last for up to `WORKER_STUCK_SECONDS` and a call in flight. The messages of a history that a room opens with share the time of the notification that opens it.
+- Scope: `src/modules/bridging/read-budget.ts`, `src/modules/bridging/teams-files.ts`, `src/modules/bridging/teams-to-matrix.ts`, `test/attachment-bounds.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The bridge downloads an mxc URI only under the homeserver's media path
+
+- Decision: the bridge downloads an mxc URI only when its server name does not begin with a dot.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the server name joins the media path in the download's address, and the request goes under the application service token: the address must stay under that path whatever the URI holds. No server name of Matrix begins with a dot.
+- Scope: `src/homeserver/gateway.ts`, `test/media-download-url.test.ts`.
+
+## 2026-12-31, [Product] An image pasted in Teams crosses as an image for four image types
+
+- Decision: an image pasted in a Teams message crosses as an image for PNG, JPEG, GIF and WebP, the types an attached file crosses as an image of (decision of 2026-12-12, "A file attached in Teams crosses as a file, or as an image for four image types"), and is told as an image that did not cross for any other.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: a browser may not draw an HEIC photo or an SVG drawing. One type is then not an image for a file and another for a pasted picture.
+- Limits: a pasted image of another type shows in Teams only: the notice tells to open it there.
+- Scope: `src/modules/bridging/`, `test/images.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] Attachments of one message that name the same address are one file
+
+- Decision: attachments of one Teams message that name the same address are one file, the first, which the bridge reads and uploads once.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: each copy would be read and uploaded again, up to 100 MiB each, into the homeserver's media store.
+- Limits: two addresses of one file differ for the bridge, which cannot tell them apart without a call to Microsoft: a message may still copy a file once for each address, ten files at most. The bridge keeps no budget of the bytes it copies per chat or per day, which belongs to the homeserver, whose store it is.
+- Scope: `src/product/graph/protocol.ts`, `test/attached-files.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The bridge reads a download from Microsoft up to a bound
+
+- Decision: the Graph adapter reads a file no further than the bytes its caller takes, a hosted image no further than 25 MiB and a profile photo no further than 10 MiB. It counts the bytes as they come, does not read a body that declares more in its `Content-Length`, and cancels one that goes past the bound, which is answered UNSUPPORTED. The homeserver's media download and the Graph client share one bounded reader, `src/infra/body.ts`.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the bridge holds each content whole in memory. A file's size comes in a call before its download, and its owner may change the file between the two. Microsoft documents no size for a hosted content or a photo that is read (Send chatMessage, updated 2026-05-19, gives 4 MB for a hosted content sent, and Get profilePhoto, updated 2025-11-24, none, both read on 2026-12-31): both bounds are the bridge's, several times what a client sends.
+- Limits: a profile photo past 10 MiB gives its ghost no avatar. The simulator holds no such bound, its images being what a test posts. The JSON of an answer and the body of an error are read whole, within the 30 seconds of a call.
+- Scope: `src/infra/body.ts`, `src/product/port.ts`, `src/product/graph/`, `test/body-limit.test.ts`, `test/graph-content-reads.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Architecture] A `401` of a file's download host breaks no link
+
+- Decision: a `401` from the host that Graph redirects a file's download to is answered refused, not sign-in required: the file is told as not shown and the link stays. Graph's own `401` still breaks the link, as the decision of 2026-12-13, "A call Graph answers 401 breaks the link", says.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: that host never receives the link's access token, so that its `401` says nothing of the link, and a sign-in would mend nothing.
+- Limits: the file is not asked again, though a new redirect of Graph might give an address that works. No run has shown what a download host answers for a file it cannot give, so its other statuses keep the reading of any call.
+- Scope: `src/product/graph/client.ts`, `src/product/graph/adapter.ts`, `test/graph-content-reads.test.ts`, `docs/architecture.md`.
