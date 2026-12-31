@@ -59,7 +59,7 @@ Creates the bridge of an organization that the control plane deploys, or resumes
 | Value | Meaning |
 | --- | --- |
 | `serverName` | The Matrix server name of the organization's Twake Chat |
-| `homeserverUrl` | The address of its homeserver, which the platform asks for its versions first. A bridge created with the address `proposal` gives follows the platform's pattern: after a rename, it reaches its homeserver at the address the pattern then gives, from the platform's next start. An address that differs stays as it was typed. |
+| `homeserverUrl` | The address of its homeserver, which the platform asks for its versions first. A bridge created with the address `proposal` gives follows the platform's pattern: after a rename, it reaches its homeserver at the address the pattern then gives, from the platform's next start. An address that differs stays as it was typed, until a platform admin sets another with the platform's command line, `bridges set-homeserver-url`, or has the bridge follow the pattern again, with `bridges follow-homeserver-pattern` (docs/decisions.md, 2026-12-31). |
 | `twakeChatUrl` | The address of its Twake Chat |
 | `language` | Optional. The bridge's language, in which its bridge bot writes to a person whose own language it does not know and to a whole room, and in which it writes the file details that Teams users read: `de`, `en`, `es`, `fr`, `it`, `ru` or `vi`. `fr` for a new bridge when it is left out. |
 
@@ -394,7 +394,7 @@ The answers hold words, never a sentence of the platform's, so that each applica
 | An entry's `person.state` | `listed`, `not listed`, `unknown` |
 | A person's `status` | `active`, `disabled` |
 | A link's `state` | `made`, `broken` (with `brokenAt`), `not made` |
-| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `agreement.accept`, `connection.ask`, `connection.revoke`, `connection.use`, `tenant.setup` |
+| A trace record's `action` | `bridge.create`, `bridge.delete`, `tenants.set`, `allowlist.set`, `language.set`, `homeserver-url.set`, `agreement.accept`, `connection.ask`, `connection.revoke`, `connection.use`, `tenant.setup` |
 | A trace record's `outcome` | `done`; a refusal of the change, `invalid`, `not found`, `not running`, `exists`, `agreement required`, `home tenant exists`, `by hand` (an update URL for a tenant that no session set up) and, for a connection URL, `used`, `expired`, `revoked`; or `failed`, at a `step` |
 | A `tenant.setup` record's `step` | `application`, `grant`, `invitation`, `assignment`, `deletion`, `requirement`, `cleanup`, the first step of a tenant admin's session that was left; the reason is `refused`, `not found`, `rate limited`, `microsoft unavailable`, `unknown`, `sign-in required`, `credentials rejected`, `unsupported` or `quota reached` where Microsoft stopped the step, `guest invite settings` or `cross-tenant access settings` for an invitation that Microsoft refused with an answer that points to that setting of the tenant, `people left` for an invitation or an assignment that left people of the allowlist with no account to use, `assignment left` for a deletion or a requirement not made while an assignment was left or, in a partner tenant, while a lookup of the accounts failed, `platform stopped`, or `bridge removed` for a setup that stopped at its next call because the organization's bridge was being deleted |
 | A trace author's `application` | `command-line`, `console`, `twake-pro`, `dashboard`; null for a record written before the platform kept it |

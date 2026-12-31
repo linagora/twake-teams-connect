@@ -46,7 +46,10 @@ export type HomeserverBehaviour =
 	// proxy has no upstream gives.
 	| { readonly status: number }
 	// A success whose body is no list of versions, as any web server that is no homeserver gives.
-	| 'not a homeserver';
+	| 'not a homeserver'
+	// Its versions, as any homeserver gives anyone, and a refusal of the bridge's token: it holds none
+	// of the bridge's registrations, as the Synapse of another organization.
+	| 'refuses the bridge';
 
 export interface FakeHomeserverOptions {
 	// The address it listens on: every address on Linux by default, where a container reaches it.
@@ -76,6 +79,7 @@ export async function startFakeHomeserver(
 		errcode: 'M_UNRECOGNIZED',
 		error: 'Unrecognized request'
 	} as const;
+	const unknownToken = { errcode: 'M_UNKNOWN_TOKEN', error: 'Unknown access token' } as const;
 	// What a request asks for, whatever prefix the homeserver is served under and whatever its query.
 	const record = (url: string, authorization: string | undefined): string => {
 		requests.push({ path: url, authorization: authorization ?? null });
@@ -83,8 +87,11 @@ export async function startFakeHomeserver(
 	};
 	app.get('/*', async (request, reply) => {
 		const path = record(request.url, request.headers.authorization);
-		if (path.endsWith(WHO_AM_I_PATH))
-			return reply.send({ user_id: '@teamsbot:fake', is_guest: false });
+		if (path.endsWith(WHO_AM_I_PATH)) {
+			return behaviour === 'refuses the bridge'
+				? reply.code(401).send(unknownToken)
+				: reply.send({ user_id: '@teamsbot:fake', is_guest: false });
+		}
 		// A direct chat that the bridge bot opened is not encrypted: the room has no such state.
 		if (ENCRYPTION_STATE_PATH.test(path)) {
 			return reply.code(404).send({ errcode: 'M_NOT_FOUND', error: 'No such state' });
@@ -94,7 +101,9 @@ export async function startFakeHomeserver(
 			return reply.send({});
 		}
 		if (!path.endsWith(VERSIONS_PATH)) return reply.code(404).send(unrecognized);
-		if (behaviour === 'versions') return reply.send({ versions: ['v1.1', 'v1.11'] });
+		if (behaviour === 'versions' || behaviour === 'refuses the bridge') {
+			return reply.send({ versions: ['v1.1', 'v1.11'] });
+		}
 		if (behaviour === 'not a homeserver') {
 			return reply.type('text/html').send('<!doctype html><title>Welcome</title>');
 		}
@@ -116,6 +125,7 @@ export async function startFakeHomeserver(
 			return reply.send({ room_id: roomId });
 		}
 		if (!path.endsWith(REGISTER_PATH)) return reply.code(404).send(unrecognized);
+		if (behaviour === 'refuses the bridge') return reply.code(401).send(unknownToken);
 		const body: unknown = request.body;
 		const username =
 			typeof body === 'object' && body !== null && 'username' in body ? String(body.username) : '';

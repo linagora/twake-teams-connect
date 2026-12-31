@@ -24,6 +24,10 @@ const USAGE = [
 	'       platform bridges set-allowlist <bridge id> --allowlist <file, as the bridge reads ALLOWLIST>',
 	'       platform bridges set-language <bridge id>',
 	"                               --language <the bridge bot's: de, en, es, fr, it, ru or vi>",
+	'       platform bridges set-homeserver-url <bridge id> --homeserver-url <url>',
+	"                               (the bridge's process starts again at that address, links kept)",
+	'       platform bridges follow-homeserver-pattern <bridge id>',
+	"                               (the address the platform's pattern gives, now and at each start)",
 	'       platform bridges agreement <bridge id>',
 	'       platform bridges record-agreement <bridge id> --signatory <name> --position <what they are>',
 	'                               --signed-on <YYYY-MM-DD>',
@@ -189,6 +193,19 @@ async function readRequest(args: readonly string[]): Promise<ApiRequest> {
 		const language = readOptions(options, ['language']).get('language');
 		if (language === undefined) throw new CommandLineError('');
 		return { method: 'PUT', path: `${bridgePath}/language`, body: { language } };
+	}
+	if (command === 'set-homeserver-url') {
+		const homeserverUrl = readOptions(options, ['homeserver-url']).get('homeserver-url');
+		if (homeserverUrl === undefined) throw new CommandLineError('');
+		return { method: 'PUT', path: `${bridgePath}/homeserver-url`, body: { homeserverUrl } };
+	}
+	if (command === 'follow-homeserver-pattern') {
+		if (options.length > 0) throw new CommandLineError('');
+		return {
+			method: 'PUT',
+			path: `${bridgePath}/homeserver-url`,
+			body: { followPattern: true }
+		};
 	}
 	const settingName = SETTING_COMMANDS.get(command ?? '');
 	if (settingName === undefined) throw new CommandLineError('');

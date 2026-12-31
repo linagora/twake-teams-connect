@@ -37,6 +37,7 @@ import {
 } from './statements.js';
 import {
 	askConnectionAs,
+	changeHomeserverUrlAs,
 	changeLanguageAs,
 	changeTenantsOrAllowlistAs,
 	createBridgeAs,
@@ -219,6 +220,14 @@ export function registerAdminApi(app: FastifyInstance, deps: BridgeRunnerDeps): 
 			);
 			api.put<{ Params: { id: string } }>('/bridges/:id/allowlist', (request, reply) =>
 				changeOf(reply, request.params.id, { kind: 'allowlist', allowlist: request.body })
+			);
+			// The address the bridge reaches its homeserver at, which the bridge reads as it starts, or
+			// the pattern's, which the bridge then follows.
+			api.put<{ Params: { id: string } }>('/bridges/:id/homeserver-url', async (request, reply) =>
+				answerChange(
+					reply,
+					await changeHomeserverUrlAs(deps, COMMAND_LINE, request.params.id, request.body)
+				)
 			);
 			// The bridge's language, which the bridge reads as it starts.
 			api.put<{ Params: { id: string } }>('/bridges/:id/language', async (request, reply) =>

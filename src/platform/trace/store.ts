@@ -18,6 +18,7 @@ export const TRACE_ACTIONS = [
 	'tenants.set',
 	'allowlist.set',
 	'language.set',
+	'homeserver-url.set',
 	'agreement.accept',
 	'connection.ask',
 	'connection.revoke',

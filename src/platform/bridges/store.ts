@@ -262,6 +262,28 @@ export async function saveHomeserverUrl(
 		.where(and(eq(bridges.id, id), ne(bridges.state, 'deleted')));
 }
 
+// What a platform admin chooses for a bridge's homeserver address: the address, and whether the
+// bridge follows the pattern from then on.
+export interface ChosenHomeserverUrl {
+	readonly homeserverUrl: string;
+	readonly followsPattern: boolean;
+}
+
+// Saves the address a platform admin chose for a running bridge, or one that waits for its home
+// tenant, or nothing when the bridge is neither any longer.
+export async function saveChosenHomeserverUrl(
+	database: DatabaseHandle,
+	id: string,
+	{ homeserverUrl, followsPattern }: ChosenHomeserverUrl
+): Promise<BridgeRow | null> {
+	const [saved] = await database.db
+		.update(bridges)
+		.set({ homeserverUrl, homeserverUrlFollowsPattern: followsPattern, updatedAt: new Date() })
+		.where(and(eq(bridges.id, id), inArray(bridges.state, ['running', WAITING_FOR_HOME_TENANT])))
+		.returning();
+	return saved ?? null;
+}
+
 // Saves whether the control plane may hold the bridge's registrations, and nothing else of the
 // bridge: the state its steps end in is theirs to save, and a run saves this one around a call.
 export async function saveMayBeRegistered(
