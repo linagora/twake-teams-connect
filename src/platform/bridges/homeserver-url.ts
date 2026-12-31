@@ -14,7 +14,7 @@ interface PatternOrganization {
 
 // The address the pattern gives the bridge, or null without a pattern or when the pattern gives
 // these values no http(s) address, as a server name with a port would not in a host.
-function computeAddressFromPattern(
+export function computeAddressFromPattern(
 	pattern: string | null,
 	organization: PatternOrganization
 ): string | null {
@@ -27,7 +27,7 @@ function computeAddressFromPattern(
 }
 
 // A trailing slash does not make another address.
-function isSameAddress(first: string, second: string): boolean {
+export function isSameAddress(first: string, second: string): boolean {
 	return first.replace(/\/+$/, '') === second.replace(/\/+$/, '');
 }
 

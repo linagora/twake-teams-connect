@@ -115,9 +115,10 @@ export interface ChangeIssue {
 	readonly message: string;
 }
 
-// The step a change stopped at: the bridge's start again, the end of its links, or one of a
-// creation's steps, as a bridge that gets its home tenant registers and starts.
-export type ChangeStep = CreationStep | 'restart' | 'links';
+// The step a change stopped at: the check of a homeserver's address, which made nothing yet, the
+// bridge's start again, the end of its links, or one of a creation's steps, as a bridge that gets
+// its home tenant registers and starts.
+export type ChangeStep = CreationStep | 'homeserver' | 'restart' | 'links';
 
 // A change made, and a change that failed, tell the bridge as it was before them too: the trace
 // says what they changed from the two, which a read of the bridge outside its work could not

@@ -830,6 +830,23 @@ export async function forgetWhereHomeserverUrlsCameFrom(
 	});
 }
 
+// Whether the platform holds that the bridge's homeserver address is its pattern's, true for a bridge
+// that follows it, false for one whose address a platform admin typed, and null when nothing tells.
+export async function readFollowsPattern(
+	platformUrl: string,
+	bridgeId: string
+): Promise<boolean | null> {
+	const [row] = await withConnection(
+		platformUrl,
+		(sql) =>
+			sql<{ follows: boolean | null }[]>`
+				select homeserver_url_follows_pattern as follows from platform.bridges where id = ${bridgeId}
+			`
+	);
+	if (row === undefined) throw new Error(`The platform holds no bridge ${bridgeId}`);
+	return row.follows;
+}
+
 // A bridge to save with the columns that the build before the platform kept whether the control
 // plane may hold its registrations had, in the state the test says.
 export interface BridgeWithoutRegistrationMark {

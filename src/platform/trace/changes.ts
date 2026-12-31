@@ -12,6 +12,7 @@ import {
 import { askConnection, type AskResult, type ConnectionRequest } from '../connections/ask.js';
 import { isConnectionId, revokeConnection, type RevocationResult } from '../connections/pending.js';
 import { deleteBridge, type DeletionResult } from '../bridges/deletion.js';
+import { changeHomeserverUrl } from '../bridges/homeserver-address.js';
 import { changeLanguage } from '../bridges/language.js';
 import { findBridge, isBridgeId, saveBridgeDeleting, type DeletionMark } from '../bridges/store.js';
 import {
@@ -31,6 +32,7 @@ import { computeChangeTargets, computeCreationTargets } from './targets.js';
 const CREATION: TraceAction = 'bridge.create';
 const DELETION: TraceAction = 'bridge.delete';
 const LANGUAGE_CHANGE: TraceAction = 'language.set';
+const HOMESERVER_URL_CHANGE: TraceAction = 'homeserver-url.set';
 const AGREEMENT: TraceAction = 'agreement.accept';
 const CONNECTION_ASK: TraceAction = 'connection.ask';
 const CONNECTION_REVOCATION: TraceAction = 'connection.revoke';
@@ -221,6 +223,28 @@ export function changeLanguageAs(
 		describeCrash: async () =>
 			describeUntouched(
 				LANGUAGE_CHANGE,
+				bridgeId,
+				await findOrganizationId(deps, bridgeId),
+				'failed'
+			)
+	});
+}
+
+// The change of a bridge's homeserver address, or of whether it follows the pattern, is recorded once
+// it ended. The request is the body as it came, which the change checks.
+export function changeHomeserverUrlAs(
+	deps: BridgeRunnerDeps,
+	author: TraceAuthor,
+	bridgeId: string,
+	request: unknown
+): Promise<ChangeResult> {
+	return runTraced(deps, author, {
+		action: HOMESERVER_URL_CHANGE,
+		run: () => changeHomeserverUrl(deps, bridgeId, request),
+		describe: (result) => describeChange(deps, HOMESERVER_URL_CHANGE, bridgeId, result),
+		describeCrash: async () =>
+			describeUntouched(
+				HOMESERVER_URL_CHANGE,
 				bridgeId,
 				await findOrganizationId(deps, bridgeId),
 				'failed'
