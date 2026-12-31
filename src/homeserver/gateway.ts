@@ -1407,7 +1407,10 @@ async function openMediaStream(
 }
 
 // The download URL of an mxc URI, or null for one the bridge does not download.
-function makeMediaDownloadUrl(config: Config, contentUri: string): string | null {
+export function makeMediaDownloadUrl(
+	config: Pick<Config, 'homeserverUrl'>,
+	contentUri: string
+): string | null {
 	const match = MXC_URI.exec(contentUri);
 	if (match === null) return null;
 	const [, serverName = '', mediaId = ''] = match;
@@ -1421,9 +1424,9 @@ function classifyStatus(status: number): HomeserverFailure {
 }
 
 // The bridge downloads an mxc URI only when its server name and its media id hold none but the
-// characters Synapse gives them, so that no path of the homeserver other than the media's own can be
-// reached through an event's content, such as `mxc://../config`.
-const MXC_URI = /^mxc:\/\/([A-Za-z0-9.:[\]-]+)\/([A-Za-z0-9_-]+)$/;
+// characters Synapse gives them, and its server name begins with none of its dots: the address made
+// of them stays under the homeserver's media path, whatever an event's content holds.
+const MXC_URI = /^mxc:\/\/([A-Za-z0-9:[\]-][A-Za-z0-9.:[\]-]*)\/([A-Za-z0-9_-]+)$/;
 
 // The body's bytes, or null once they pass the limit.
 async function fetchBodyUpTo(response: Response, maxBytes: number): Promise<Uint8Array | null> {

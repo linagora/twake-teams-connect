@@ -4510,3 +4510,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: Teams takes ten file attachments in a message and documents no limit for its images ([Limits and specifications for Microsoft Teams](https://learn.microsoft.com/en-us/microsoftteams/limits-specifications-teams), updated 2026-12-15, read 2026-12-31). The bridge spaces the reads of one chat by 1.2 seconds, so that 20 images ask about 25 seconds of the inbox worker, far under the time after which its liveness turns false, while every other chat waits for it.
 - Limits: an image or a file told as not shown is never read afterwards, even when Graph notifies the message again: the person opens Teams to see it. A stop of the bridge does not cut a notification's time short, since the images it left unread would never be read. A pass can last for up to `WORKER_STUCK_SECONDS` and a call in flight. The messages of a history that a room opens with share the time of the notification that opens it.
 - Scope: `src/modules/bridging/read-budget.ts`, `src/modules/bridging/teams-files.ts`, `src/modules/bridging/teams-to-matrix.ts`, `test/attachment-bounds.test.ts`, `docs/architecture.md`.
+
+## 2026-12-31, [Security] The bridge downloads an mxc URI only under the homeserver's media path
+
+- Decision: the bridge downloads an mxc URI only when its server name does not begin with a dot.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: the server name joins the media path in the download's address, and the request goes under the application service token: the address must stay under that path whatever the URI holds. No server name of Matrix begins with a dot.
+- Scope: `src/homeserver/gateway.ts`, `test/media-download-url.test.ts`.
