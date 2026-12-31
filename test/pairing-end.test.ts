@@ -42,6 +42,9 @@ const ENDED = makeStatusAlone(204);
 // to end.
 const CALL_UNDER_WAY_MS = 1_000;
 
+// The pairings the service keeps of one Teams user.
+const PAIRINGS_KEPT = 50;
+
 // The bodies that name no pushkey: of other fields, of none, not JSON, longer than any pushkey, or
 // of another type.
 const UNREADABLE_REQUESTS: readonly ClientRequest[] = [
@@ -187,6 +190,32 @@ describe('the end of a pairing', () => {
 			makeRejection(pushkey)
 		);
 	});
+
+	it('ends the oldest pairing of a Teams colleague who pairs one session more than the service keeps, and leaves the others and another colleague their own', async () => {
+		const running = await startService();
+		const { service } = running;
+		const { session, teamsUserId, tenantId, pushkey } = await pairColleague(running);
+		const colleague = await pairColleague(running);
+		const later: string[] = [];
+		for (let pairs = 0; pairs < PAIRINGS_KEPT; pairs += 1) {
+			later.push(await pairSession(service, session, teamsUserId, getLogGuard(), { tenantId }));
+		}
+
+		const answers = [];
+		for (const key of [pushkey, later[0] ?? '', colleague.pushkey]) {
+			answers.push(await postPush(service, makeMessagePush(key, makeMessage())));
+		}
+
+		expect(answers).toEqual([makeRejection(pushkey), ACCEPTED, ACCEPTED]);
+		expect(await fetchEndedPairingCount(service.metricsUrl, 'too_many')).toBe(1);
+		expect(listLogLines(service, 'pairing ended')).toEqual([
+			expect.objectContaining({
+				pairingId: expect.stringMatching(PAIRING_ID),
+				tenantId,
+				cause: 'too_many'
+			})
+		]);
+	}, 60_000);
 
 	it('rejects a push that waits for the end of its pairing, and stores nothing of it', async () => {
 		const running = await startService();

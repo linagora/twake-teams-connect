@@ -9,7 +9,9 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres, { type Sql, type TransactionSql } from 'postgres';
 import { z } from 'zod';
 
+import { makeSecretBox } from '../../src/infra/crypto.js';
 import type { LinkKind } from '../../src/notices.js';
+import { openSecrets } from '../../src/platform/bridges/secrets.js';
 import type { TestAuthority } from './certificates.js';
 import { runContainer, type Container } from './docker.js';
 import { waitUntil } from './wait.js';
@@ -343,13 +345,19 @@ export interface OlderLink {
 	readonly linkedAt: Date;
 }
 
-export async function saveOlderLink(url: string, link: OlderLink): Promise<string> {
+// The link is sealed under the encryption key of the bridge, which does not start on another's.
+export async function saveOlderLink(
+	url: string,
+	link: OlderLink,
+	encryptionKey: string
+): Promise<string> {
+	const { keyId } = makeSecretBox(Buffer.from(encryptionKey, 'base64'));
 	return withConnection(url, async (sql) => {
 		const [saved] = await sql<{ id: string }[]>`
 			insert into links (matrix_user_id, tenant_id, kind, teams_user_id, refresh_token, key_id,
 				room_id, linked_at)
 			values (${link.matrixUserId}, ${link.tenantId}, 'guest', ${link.teamsUserId}, 'sealed',
-				'key', '!direct:localhost', ${link.linkedAt})
+				${keyId}, '!direct:localhost', ${link.linkedAt})
 			returning id
 		`;
 		if (saved === undefined) throw new Error('The link was not saved');
@@ -557,10 +565,13 @@ export interface SeededLink {
 	readonly brokenAt: Date | null;
 }
 
+// Writes a link sealed under the key of this id: a bridge refuses to start with a link that another
+// key than its own sealed, unless the link is broken.
 export async function saveLink(
 	adminUrl: string,
 	databaseName: string,
-	link: SeededLink
+	link: SeededLink,
+	keyId: string
 ): Promise<void> {
 	const url = new URL(adminUrl);
 	url.pathname = `/${databaseName}`;
@@ -569,7 +580,7 @@ export async function saveLink(
 			insert into links (matrix_user_id, tenant_id, kind, teams_user_id, refresh_token, key_id,
 				room_id, broken_at)
 			values (${link.matrixUserId}, ${link.tenantId}, ${link.kind}, ${link.teamsUserId}, 'sealed',
-				'key', '!direct:localhost', ${link.brokenAt})
+				${keyId}, '!direct:localhost', ${link.brokenAt})
 		`;
 	});
 }
@@ -614,6 +625,24 @@ export async function readSealedSecrets(platformUrl: string): Promise<readonly S
 				select id, secrets, secrets_key_id as "keyId" from platform.bridges order by created_at
 			`
 	);
+}
+
+// Writes a link where a bridge of the platform keeps its own, under the id of the key that the
+// platform gives the bridge, which then starts again with it.
+export async function saveBridgeLink(
+	platform: { readonly databaseUrl: string; readonly secretKey: string },
+	adminUrl: string,
+	bridgeId: string,
+	link: SeededLink
+): Promise<void> {
+	const sealed = (await readSealedSecrets(platform.databaseUrl)).find(({ id }) => id === bridgeId);
+	if (sealed === undefined) throw new Error(`The platform holds no bridge ${bridgeId}`);
+	const { tokenEncryptionKey } = openSecrets(
+		{ secretBox: makeSecretBox(Buffer.from(platform.secretKey, 'base64')) },
+		{ id: bridgeId, secrets: sealed.secrets, secretsKeyId: sealed.keyId }
+	);
+	const { keyId } = makeSecretBox(Buffer.from(tokenEncryptionKey, 'base64'));
+	await saveLink(adminUrl, `teamsconnect_${bridgeId}`, link, keyId);
 }
 
 // Puts a bridge's secrets back as they were read, which nothing in the platform does.

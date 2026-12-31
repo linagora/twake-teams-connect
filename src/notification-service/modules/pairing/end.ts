@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { Counter } from 'prom-client';
 
 import type { DatabaseHandle, DatabaseTransaction } from '../../../infra/db.js';
@@ -8,8 +8,13 @@ import type { TenantRegistry } from '../tenant-registry/registry.js';
 import { pairings } from './schema.js';
 
 // Why a pairing ends (spec #495, "The end of a pairing"): its Teams colleague signs out of the Twake
-// Chat tab, no push came for it since its bound, or Microsoft no longer knows its Teams user.
-export type PairingEndCause = 'signed_out' | 'unused' | 'teams_user_unknown';
+// Chat tab, no push came for it since its bound, they paired more sessions since than the service
+// keeps, or Microsoft no longer knows its Teams user.
+export type PairingEndCause = 'signed_out' | 'unused' | 'too_many' | 'teams_user_unknown';
+
+// The pairings kept of one Teams user in one home tenant: each session of the tab makes its own, and
+// a session that ends without a sign-out leaves its own behind for as long as a year.
+export const MOST_PAIRINGS = 50;
 
 // A pairing that ended, by the ids its log line names.
 export interface EndedPairing {
@@ -56,20 +61,28 @@ export async function endPairings(
 	condition: SQL | undefined,
 	cause: PairingEndCause
 ): Promise<number> {
-	const ended = await deps.database.db.transaction(async (tx) => {
-		const deleted = await deletePairings(tx, deps.registry, condition);
-		if (deleted.length > 0) {
-			const ids = deleted.map(({ id }) => id);
-			await tx
-				.delete(activityNotifications)
-				.where(
-					and(inArray(activityNotifications.pairingId, ids), isNull(activityNotifications.outcome))
-				);
-		}
-		return deleted;
-	});
+	const ended = await deps.database.db.transaction((tx) =>
+		erasePairings(tx, deps.registry, condition)
+	);
 	countAndLogEnds(deps, ended, cause);
 	return ended.length;
+}
+
+async function erasePairings(
+	tx: DatabaseTransaction,
+	registry: TenantRegistry,
+	condition: SQL | undefined
+): Promise<EndedPairing[]> {
+	const deleted = await deletePairings(tx, registry, condition);
+	if (deleted.length > 0) {
+		const ids = deleted.map(({ id }) => id);
+		await tx
+			.delete(activityNotifications)
+			.where(
+				and(inArray(activityNotifications.pairingId, ids), isNull(activityNotifications.outcome))
+			);
+	}
+	return deleted;
 }
 
 // Ends the pairings that no push came for since the bound: a session that an administrator or the
@@ -77,6 +90,29 @@ export async function endPairings(
 export async function endUnusedPairings(deps: PairingEndDeps, maxIdleMs: number): Promise<void> {
 	const bound = sql`now() - make_interval(secs => ${maxIdleMs / 1_000})`;
 	await endPairings(deps, lte(pairings.lastPushedAt, bound), 'unused');
+}
+
+// Erases, in the transaction that stores a new pairing of the Teams user, theirs past the latest
+// MOST_PAIRINGS: those that a push came for, or that were made, the longest ago. One activity
+// notification tells a Teams user of a message, whichever of their pairings its push came for, so
+// that those that stay go on telling them.
+export async function eraseOldestPairings(
+	tx: DatabaseTransaction,
+	registry: TenantRegistry,
+	{ tenantId, teamsUserId }: { readonly tenantId: string; readonly teamsUserId: string }
+): Promise<EndedPairing[]> {
+	const oldest = tx
+		.select({ id: pairings.id })
+		.from(pairings)
+		.where(
+			and(
+				eq(pairings.teamsUserId, teamsUserId),
+				eq(registry.computeTenantId(pairings.tenantId), tenantId)
+			)
+		)
+		.orderBy(desc(pairings.lastPushedAt), desc(pairings.pairedAt))
+		.offset(MOST_PAIRINGS);
+	return erasePairings(tx, registry, inArray(pairings.id, oldest));
 }
 
 // Only the tenant admin's doing ends the pairings of a Teams user that Microsoft no longer knows, and

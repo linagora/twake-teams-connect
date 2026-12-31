@@ -23,7 +23,7 @@ The chart runs one bridge process at a time, as non-root, on a read-only root fi
    | `MICROSOFT_CLIENT_SECRET` | The app registration's client secret ([setup-m365.md](setup-m365.md)), or, in its place, the two below |
    | `MICROSOFT_CLIENT_CERTIFICATE` | The certificate of the app registration's certificate credential, in PEM, instead of a client secret, as the platform's LINAGORA app has one (ADR 0010) |
    | `MICROSOFT_CLIENT_PRIVATE_KEY` | Its private key, in PEM: the bridge stops at startup on a key that is not the certificate's |
-   | `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`, kept: a value sealed under another key no longer opens, the links' refresh tokens included |
+   | `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`, kept: a value sealed under another key no longer opens, the links' refresh tokens included, and the bridge stops at startup rather than run with links it cannot use. Give it back the key that sealed them. When that key is lost for good, `update links set broken_at = now() where broken_at is null` in the bridge's database lets it start: each internal user then sends `link` to the bridge bot and signs in again |
    | `SENTRY_DSN` | Optional: where Sentry receives the errors |
 
    A build from #7 on stops at startup without `DOUBLE_PUPPET_AS_TOKEN`: a release that moves to one needs the value in its Secret first.

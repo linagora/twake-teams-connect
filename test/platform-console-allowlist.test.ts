@@ -14,7 +14,7 @@ import { startFakeSso, type FakePerson, type FakeSso } from './harness/fake-sso.
 import { startFakeWorkplace, type FakeWorkplace } from './harness/fake-workplace.js';
 import { CHART_VERSION } from './harness/platform-bridge.js';
 import { startPlatform, type RunningPlatform } from './harness/platform.js';
-import { deleteLinks, refuseConnections, saveLink } from './harness/postgres.js';
+import { deleteLinks, refuseConnections, saveBridgeLink } from './harness/postgres.js';
 
 // How long the platform keeps what the directory told it, in seconds: short enough for a test to
 // wait it out.
@@ -278,14 +278,14 @@ describe("the console's allowlist, kept from the organization's directory", () =
 			const adminUrl = inject('postgresAdminUrl');
 			const adam = `@adam:${SERVER_NAME}`;
 			const brokenAt = new Date('2026-12-12T14:03:00.000Z');
-			await saveLink(adminUrl, database, {
+			await saveBridgeLink(platform, adminUrl, bridgeId, {
 				matrixUserId: adam,
 				tenantId: HOME.id,
 				kind: 'licensed',
 				teamsUserId: randomUUID(),
 				brokenAt: null
 			});
-			await saveLink(adminUrl, database, {
+			await saveBridgeLink(platform, adminUrl, bridgeId, {
 				matrixUserId: adam,
 				tenantId: PARTNER.id,
 				kind: 'guest',

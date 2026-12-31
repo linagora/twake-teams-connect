@@ -31,7 +31,7 @@ export function makeNotificationServiceMetrics(): NotificationServiceMetrics {
 		}),
 		pairingEnds: new Counter({
 			name: 'teams_connect_pairings_ended_total',
-			help: 'Pairings ended while the service runs, by cause: signed_out, when the Teams colleague signed out of the Twake Chat tab; unused, when no push came for it since its bound; or teams_user_unknown, when Microsoft no longer knows its Teams user',
+			help: 'Pairings ended while the service runs, by cause: signed_out, when the Teams colleague signed out of the Twake Chat tab; unused, when no push came for it since its bound; too_many, when they paired more sessions since than the service keeps; or teams_user_unknown, when Microsoft no longer knows its Teams user',
 			labelNames: ['cause'],
 			registers: [registry]
 		}),

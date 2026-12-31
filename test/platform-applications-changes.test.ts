@@ -29,7 +29,7 @@ import {
 	readTenantAccounts,
 	removeTenantSetup,
 	saveAssignedAccount,
-	saveLink,
+	saveBridgeLink,
 	saveTenantSetup,
 	setBridgeState,
 	spoilBridgeDatabasePassword,
@@ -491,15 +491,14 @@ describe('what Twake Pro and the Twake dashboard change in the platform', () => 
 			}
 		]);
 		expect(listed.status).toBe(200);
-		const database = `teamsconnect_${acme}`;
-		await saveLink(inject('postgresAdminUrl'), database, {
+		await saveBridgeLink(platform, inject('postgresAdminUrl'), acme, {
 			matrixUserId: '@adam:acme.example.com',
 			tenantId: ACME_HOME.id,
 			kind: 'licensed',
 			teamsUserId: randomUUID(),
 			brokenAt: null
 		});
-		await saveLink(inject('postgresAdminUrl'), database, {
+		await saveBridgeLink(platform, inject('postgresAdminUrl'), acme, {
 			matrixUserId: '@mia:acme.example.com',
 			tenantId: STARK.id,
 			kind: 'guest',
