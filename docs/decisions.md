@@ -4661,3 +4661,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: this token is the only proof that the chat control plane has of the platform's calls.
 - Limits: the length is all that the platform checks: whoever installs it draws the token at random.
 - Scope: `src/platform/config.ts`, `docs/architecture.md`, `docs/deploy.md`.
+
+## 2026-12-31, [Product] A bridge holds at most 100 connection URLs that nobody used yet
+
+- Decision: a bridge holds at most 100 connection URLs that nobody used yet. The next ask, from the console, Twake Pro or the Twake dashboard, is refused with `409` and `{ "error": "too many pending" }`, which the trace records as invalid, until a URL is used, revoked or has expired. The command line, which holds the admin token, is not limited.
+- Decided by: the agent on 2026-12-31, after a review of the whole code; to be confirmed by the maintainer
+- Why: each URL that waits is a row of one table and an entry of the list that the console reads. A bridge connects a tenant or a few, so that a hundred waiting URLs are not a need.
+- Limits: the platform counts the URLs before an ask, so that asks that come together pass the limit together, once. A screen that does not know the answer yet shows it as any refusal.
+- Scope: `src/platform/connections/ask.ts`, `src/platform/connections/store.ts`, `src/platform/console/organization-tenants-routes.ts`, `src/platform/console/tenant-changes.ts`, `docs/applications-api.md`, `docs/architecture.md`.

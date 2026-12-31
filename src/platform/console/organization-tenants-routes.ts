@@ -68,6 +68,7 @@ export function registerOrganizationTenantsChangeRoutes(
 			case 'agreement required':
 			case 'home tenant exists':
 			case 'by hand':
+			case 'too many pending':
 				return reply.code(409).send({ error: asked.kind });
 		}
 	});

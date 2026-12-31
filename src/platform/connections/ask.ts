@@ -15,6 +15,13 @@ export function makeConnectionUrl(publicUrl: string, token: string): string {
 	return makeUrlUnder(publicUrl, `connect/${token}`).toString();
 }
 
+// How many connection URLs a bridge may have that nobody used yet, which the people of an organization
+// ask for. A tenant admin takes a few, and each asked beyond is one that nobody will open: a person who
+// asks again and again would fill the table, and the list that the console reads. A revocation, a use or
+// an expiry makes room. The count is read before the ask, so that asks that come together can pass it
+// together, once.
+export const MOST_PENDING_CONNECTIONS = 100;
+
 // A connection URL is for a bridge that runs, or that waits for its home tenant, which its home
 // tenant's connection makes start.
 export function isConnectable(bridge: BridgeRow): boolean {

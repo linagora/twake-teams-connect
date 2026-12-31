@@ -108,6 +108,18 @@ export async function listPendingConnections(
 		.orderBy(asc(connections.createdAt), asc(connections.id));
 }
 
+// How many connections of the bridge a tenant admin could still use.
+export async function countPendingConnections(
+	database: DatabaseHandle,
+	bridgeId: string
+): Promise<number> {
+	const [pending] = await database.db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(connections)
+		.where(and(eq(connections.bridgeId, bridgeId), isPending(new Date())));
+	return pending?.count ?? 0;
+}
+
 // Revokes a connection of the bridge that is still pending, which then serves no more, and whose people
 // are erased. Two requests do not both revoke it: the one that finds it used, expired or revoked already,
 // or not the bridge's, gets null.

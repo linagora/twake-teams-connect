@@ -8,9 +8,10 @@ import type { TenantsOrAllowlist } from '../bridges/tenants-and-allowlist.js';
 import { normalizeTenants } from '../bridges/tenants.js';
 import { runUntilSaved, type EndLogWords } from '../bridges/until-saved.js';
 import { countTenantAccountsMade } from '../connections/accounts.js';
-import type { ConnectionRequest } from '../connections/ask.js';
+import { MOST_PENDING_CONNECTIONS, type ConnectionRequest } from '../connections/ask.js';
 import type { SpentReason } from '../connections/pending.js';
 import { askedPeopleSchema, type AskedPerson } from '../connections/people.js';
+import { countPendingConnections } from '../connections/store.js';
 import { describeBridgeProgress, type BridgeProgress } from '../connections/tenants.js';
 import { CONNECTION_ROLES, type ConnectionRole, type ExpectedPerson } from '../schema.js';
 import {
@@ -103,7 +104,9 @@ export type ConsoleAsk =
 	// The body names a tenant that the organization's bridge does not hold.
 	| { readonly kind: 'tenant not found' }
 	// The tenant is set up by hand, or by the script: no session did it, so that no update URL applies.
-	| { readonly kind: 'by hand' };
+	| { readonly kind: 'by hand' }
+	// The bridge has as many URLs that nobody used yet as the platform allows.
+	| { readonly kind: 'too many pending' };
 
 // A connection URL revoked: it serves no more, and its page says so.
 export interface RevokedConnection {
@@ -261,6 +264,13 @@ export function makeTenantChanges({ bridges }: TenantChangesDeps): TenantChanges
 			if (!asked.success) {
 				await recordInvalidAsk(bridges, author, bridge.id);
 				return { kind: 'invalid', issues: [] };
+			}
+			// Before the directory is asked about the people: a refusal that costs it nothing.
+			if (
+				(await countPendingConnections(bridges.database, bridge.id)) >= MOST_PENDING_CONNECTIONS
+			) {
+				await recordInvalidAsk(bridges, author, bridge.id);
+				return { kind: 'too many pending' };
 			}
 			let wanted: ConnectionRequest;
 			if ('role' in asked.data) {
