@@ -383,10 +383,11 @@ export interface SentMessage {
 
 // A chat as a link's chat list shows it, with the time its last message came. That last message
 // may be a system event or a deleted message, as Graph's preview of it (List chats, updated
-// 2026-04-13, read 2026-12-05).
+// 2026-04-13, read 2026-12-05). Null for a chat that the list shows without a last message, as one
+// that a retention rule emptied may be (#574).
 export interface ChatActivity {
 	readonly chatId: string;
-	readonly lastMessageAt: Date;
+	readonly lastMessageAt: Date | null;
 }
 
 // A message as a chat's message list gives it: when it was created, when Teams last modified it,
@@ -626,7 +627,7 @@ export interface TeamsAdapter {
 	listMembers(access: LinkAccess, chatId: string): Promise<AdapterResult<ChatMembers>>;
 	// receiveEvents: the catch-up read, when notifications may have been lost (#8) and when a link
 	// starts (#38). The link's chats, of any type, whose last message came after the date, newest
-	// first.
+	// first, and those without a last message.
 	listChatsSince(access: LinkAccess, since: Date): Promise<AdapterResult<readonly ChatActivity[]>>;
 	// receiveEvents: the chat's messages last modified within the period, oldest modification
 	// first, system events and deleted messages included. That Graph lists a deleted message, and that

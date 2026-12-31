@@ -8,6 +8,7 @@ import {
 	isNotNull,
 	isNull,
 	lt,
+	lte,
 	or,
 	sql
 } from 'drizzle-orm';
@@ -214,6 +215,29 @@ export async function fetchMappedEvents(
 	const eventIds = new Set([mapped.eventId, ...shown.flatMap(({ eventId }) => eventId ?? [])]);
 	const { redactedAt, handledEditAt } = mapped;
 	return { eventIds: [...eventIds], redactedAt, handledEditAt };
+}
+
+// The oldest message that the chat's portal room shows, whichever way the bridge carried it, among those
+// it carried up to the date; null for none. Graph makes a message's id of the time of its creation in
+// milliseconds, as every run saw (docs/research/2026-12-31-teams-retention-rules.md, section 4).
+export async function findOldestShownMessage(
+	database: DatabaseHandle,
+	teamsChatId: string,
+	carriedUntil: Date
+): Promise<string | null> {
+	const [oldest] = await database.db
+		.select({ id: messageMappings.teamsMessageId })
+		.from(messageMappings)
+		.where(
+			and(
+				eq(messageMappings.teamsChatId, teamsChatId),
+				isNull(messageMappings.redactedAt),
+				lte(messageMappings.relayedAt, carriedUntil)
+			)
+		)
+		.orderBy(asc(messageMappings.teamsMessageId))
+		.limit(1);
+	return oldest?.id ?? null;
 }
 
 // Records that the message's events are to be redacted, before the first redaction: a deletion

@@ -224,10 +224,12 @@ async function startReading(
 		countRateLimited(deps.metrics, call);
 		return { ok: false, call };
 	}
-	const isChanged = ({ lastMessageAt }: ChatActivity): boolean => lastMessageAt > row.cursor;
+	const isActiveSince = ({ lastMessageAt }: ChatActivity, date: Date): boolean =>
+		lastMessageAt !== null && lastMessageAt > date;
+	const isChanged = (chat: ChatActivity): boolean => isActiveSince(chat, row.cursor);
 	const chatsToRead = listed.value.filter(isChanged).map(({ chatId }) => chatId);
 	const quietChats = listed.value
-		.filter((chat) => !isChanged(chat) && chat.lastMessageAt > historyStart)
+		.filter((chat) => !isChanged(chat) && isActiveSince(chat, historyStart))
 		.map(({ chatId }) => chatId);
 	const reason = await deps.database.db.transaction(async (tx) => {
 		const locked = await lockCatchUp(tx, row.linkId);

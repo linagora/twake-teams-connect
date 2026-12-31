@@ -664,16 +664,21 @@ function toFileContent(
 	return { ok: true, value: { bytes, contentType, creatorId } };
 }
 
-// The chats whose last message came after the date, in Graph's order, newest first.
+// The chats whose last message came after the date, in Graph's order, newest first, and those without
+// a last message.
 function toChatActivities(
 	answer: GraphAnswer<readonly ChatWithLastMessage[]>,
 	since: Date
 ): AdapterResult<readonly ChatActivity[]> {
 	if (!('value' in answer)) return toAdapterFailure(makeStatusFailure(answer.status));
-	const active = answer.value.flatMap(({ chat, lastMessage }) =>
-		lastMessage.createdAt > since ? [{ chatId: chat.id, lastMessageAt: lastMessage.createdAt }] : []
-	);
-	return { ok: true, value: active };
+	const activities = answer.value.map(({ chat, lastMessage }) => ({
+		chatId: chat.id,
+		lastMessageAt: lastMessage?.createdAt ?? null
+	}));
+	return {
+		ok: true,
+		value: activities.filter(({ lastMessageAt }) => lastMessageAt === null || lastMessageAt > since)
+	};
 }
 
 function toChatMembers(answer: GraphAnswer<ChatWithMembers>): AdapterResult<ChatMembers> {

@@ -1,8 +1,10 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { DatabaseTransaction } from '../../infra/db.js';
 import { reportError, type LogIds } from '../../infra/errors.js';
 import type { LinkAccess, Period } from '../../product/port.js';
+import { findOldestShownMessage } from '../bridging/message-map.js';
 import {
 	countRateLimited,
 	isTemporary,
@@ -19,6 +21,14 @@ import { catchUps } from './schema.js';
 // wait: nothing is lost meanwhile, since each room keeps where its own reading stopped.
 const RETRY_MS = 10 * 60_000;
 
+// Graph lets anyone read a chat's messages once a second, and "approximately 83 percent" of that over a
+// longer window (feasibility study, §4.10): a chat's oldest message is read that long after its changes.
+const CHAT_READ_INTERVAL_MS = 1_250;
+
+// How long a portal room has shown a message before the daily reading reads it again: it was served
+// when it came, less than a reading ago.
+const OLDEST_MESSAGE_AGE_MS = 24 * 60 * 60_000;
+
 export interface RoomChangesDeps extends LinkAccessDeps {
 	readonly onStored: () => void;
 }
@@ -32,7 +42,7 @@ interface LinkWithRooms {
 }
 
 // The portal room of a chat to read, and the moment from which the chat's changes are yet to read.
-interface UnreadRoom {
+interface RoomToRead {
 	readonly roomId: string;
 	readonly since: Date;
 }
@@ -42,15 +52,29 @@ interface Stop {
 	readonly call: FailedCall | null;
 }
 
-// What the read of a portal room brought: the messages that Teams listed as modified since the last one,
-// those of them that it listed as deleted, and the changes stored for the inbox worker.
-interface RoomRead {
+// What the read of a portal room's oldest message brought: whether there was one to read that Teams
+// answered for, and whether Teams no longer serves it, or serves it as deleted.
+interface OldestMessageRead {
+	readonly oldestRead: number;
+	readonly oldestGone: number;
+}
+
+// What the read of a chat's changes brought: the messages that Teams listed as modified since the last
+// one, those of them that it listed as deleted, and the changes stored for the inbox worker.
+interface ChangesRead {
 	readonly modified: number;
 	readonly deleted: number;
 	readonly changes: number;
 }
 
-const NOTHING_READ: RoomRead = { modified: 0, deleted: 0, changes: 0 };
+// What the read of a portal room brought: its chat's changes, and its oldest message.
+type RoomRead = ChangesRead & OldestMessageRead;
+
+const NO_CHANGES_READ: ChangesRead = { modified: 0, deleted: 0, changes: 0 };
+
+const NO_OLDEST_READ: OldestMessageRead = { oldestRead: 0, oldestGone: 0 };
+
+const NOTHING_READ: RoomRead = { ...NO_CHANGES_READ, ...NO_OLDEST_READ };
 
 // Among the chats a link's reconciliation listed, those whose portal room no reconciliation read since
 // the link's last one: a group's room, which every link in the group lists, is read once a day through
@@ -157,37 +181,62 @@ function sumReads(reads: readonly RoomRead[]): RoomRead {
 		(sum, read) => ({
 			modified: sum.modified + read.modified,
 			deleted: sum.deleted + read.deleted,
-			changes: sum.changes + read.changes
+			changes: sum.changes + read.changes,
+			oldestRead: sum.oldestRead + read.oldestRead,
+			oldestGone: sum.oldestGone + read.oldestGone
 		}),
 		NOTHING_READ
 	);
 }
 
-// Stores what changed in the chat since the room's last read, up to the link's reconciliation, and
-// strikes the room off the link's in the same transaction. A room that another read took so far since
-// is struck off as it is. A chat Teams does not list is struck off too, and counted. Gives back a call
-// that Teams throttled, or whose access token Microsoft refused, which leaves the room to read.
+// Reads what changed in the chat, then the oldest message of its portal room, whichever read took the
+// changes. A room that closed or was found encrypted since is struck off as it is. Gives back a call
+// that Teams throttled, or whose access token Microsoft refused, which leaves the room to read, or, for
+// its oldest message, waits for the next day.
 async function readRoom(
 	deps: RoomChangesDeps,
-	{ linkId, linkedAt, reconciledAt }: LinkWithRooms,
+	link: LinkWithRooms,
 	access: LinkAccess,
 	chatId: string
 ): Promise<RoomRead | FailedCall> {
-	const room = await fetchUnreadRoom(deps, chatId, reconciledAt);
+	const room = await fetchRoom(deps, chatId);
 	if (room === null) {
-		await deps.database.db.transaction((tx) => strikeOff(tx, linkId, chatId));
+		await deps.database.db.transaction((tx) => strikeOff(tx, link.linkId, chatId));
 		return NOTHING_READ;
 	}
-	const period: Period = { after: room.since, before: reconciledAt };
+	const changes = await readChanges(deps, link, access, chatId, room);
+	if (changes === null) return NOTHING_READ;
+	if ('failure' in changes) return changes;
+	const ids: LogIds = { linkId: link.linkId, roomId: room.roomId };
+	const oldest = await readOldestMessage(deps, access, chatId, ids);
+	return 'failure' in oldest ? oldest : { ...changes, ...oldest };
+}
+
+// Stores what changed in the chat since the room's last read, up to the link's reconciliation, and
+// strikes the room off the link's in the same transaction. A room that another read took so far since,
+// as the catch-up of a chat with a new message, is struck off as it is. Null for a chat Teams does not
+// list, which is struck off too, and counted.
+async function readChanges(
+	deps: RoomChangesDeps,
+	{ linkId, linkedAt, reconciledAt }: LinkWithRooms,
+	access: LinkAccess,
+	chatId: string,
+	{ roomId, since }: RoomToRead
+): Promise<ChangesRead | FailedCall | null> {
+	if (since >= computeNextStart(reconciledAt)) {
+		await deps.database.db.transaction((tx) => strikeOff(tx, linkId, chatId));
+		return NO_CHANGES_READ;
+	}
+	const period: Period = { after: since, before: reconciledAt };
 	const listed = await deps.adapter.listMessagesModified(access, chatId, period);
 	if (!listed.ok) {
 		const call = makeFailedCall('listMessagesModified', listed);
 		if (call.failure === 'RATE_LIMITED' || call.failure === 'SIGN_IN_REQUIRED') return call;
 		await deps.database.db.transaction((tx) => strikeOff(tx, linkId, chatId));
 		deps.metrics.catchUpChatsLeftOut.inc({ failure: call.failure.toLowerCase() });
-		const ids: LogIds = { linkId, roomId: room.roomId, failure: call.failure };
+		const ids: LogIds = { linkId, roomId, failure: call.failure };
 		deps.logger[isTemporary(call.failure) ? 'warn' : 'error'](ids, 'portal room left unread');
-		return NOTHING_READ;
+		return null;
 	}
 	const changes = await deps.database.db.transaction(async (tx) => {
 		if (!(await keepLink(tx, linkId))) return 0;
@@ -209,13 +258,36 @@ async function readRoom(
 	};
 }
 
-// The chat's portal room, whose changes are read from its opening the first time; null when the room
-// closed or was found encrypted since, or when another read went as far as the reconciliation.
-async function fetchUnreadRoom(
+// Reads again the oldest message that the room shows, once it has been there a day. A retention rule
+// erases a chat's oldest messages first, for everyone in it, and no Microsoft page says whether Graph
+// then notifies it, nor lists it as deleted (#574). Only the log tells that Teams no longer serves the
+// message, or serves it as deleted: what one account no longer reads, the others may still have, and a
+// redaction cannot be undone.
+async function readOldestMessage(
 	deps: RoomChangesDeps,
+	access: LinkAccess,
 	chatId: string,
-	reconciledAt: Date
-): Promise<UnreadRoom | null> {
+	ids: LogIds
+): Promise<OldestMessageRead | FailedCall> {
+	const carriedUntil = new Date(Date.now() - OLDEST_MESSAGE_AGE_MS);
+	const messageId = await findOldestShownMessage(deps.database, chatId, carriedUntil);
+	if (messageId === null) return NO_OLDEST_READ;
+	await sleep(CHAT_READ_INTERVAL_MS);
+	const read = await deps.adapter.readMessage(access, chatId, messageId);
+	if (!read.ok && read.failure !== 'NOT_FOUND') {
+		const call = makeFailedCall('readMessage', read);
+		const isStop = call.failure === 'RATE_LIMITED' || call.failure === 'SIGN_IN_REQUIRED';
+		return isStop ? call : NO_OLDEST_READ;
+	}
+	if (read.ok && read.value.deletedAt === null) return { oldestRead: 1, oldestGone: 0 };
+	const answer = read.ok ? 'deleted' : read.failure;
+	deps.logger.info({ ...ids, messageId, answer }, 'oldest message of a portal room not served');
+	return { oldestRead: 1, oldestGone: 1 };
+}
+
+// The chat's portal room, whose changes are read from its opening the first time; null when the room
+// closed or was found encrypted since.
+async function fetchRoom(deps: RoomChangesDeps, chatId: string): Promise<RoomToRead | null> {
 	const [room] = await deps.database.db
 		.select({
 			roomId: portalRooms.roomId,
@@ -225,8 +297,7 @@ async function fetchUnreadRoom(
 		.from(portalRooms)
 		.where(and(eq(portalRooms.teamsChatId, chatId), isNull(portalRooms.encryptedAt)));
 	if (room === undefined) return null;
-	const since = room.changesReadUntil ?? room.createdAt;
-	return since < computeNextStart(reconciledAt) ? { roomId: room.roomId, since } : null;
+	return { roomId: room.roomId, since: room.changesReadUntil ?? room.createdAt };
 }
 
 async function strikeOff(tx: DatabaseTransaction, linkId: string, chatId: string): Promise<void> {
