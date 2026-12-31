@@ -15,6 +15,7 @@ const jobSchema = z.object({
 	needs: z.union([z.string(), z.array(z.string())]).optional(),
 	if: z.union([z.string(), z.boolean()]).optional(),
 	permissions: permissionsSchema.optional(),
+	outputs: z.record(z.string(), z.string()).optional(),
 	uses: z.string().optional(),
 	steps: z.array(stepSchema).optional()
 });
@@ -90,22 +91,35 @@ export function findUncheckedDownloads(script: string): string[] {
 	return findings;
 }
 
-// The programs that a job holding the right to write packages may start: the ones that hand over
-// what another job built, log in and push. Each comes with the runner, so that no code is fetched
-// or taken from the repository beside the token.
-const PUBLISHING_ACTIONS: readonly string[] = [
-	'actions/download-artifact',
-	'docker/login-action',
-	'docker/setup-buildx-action'
-];
-const PUBLISHING_COMMANDS: readonly (readonly string[])[] = [
-	['docker', 'load'],
-	['docker', 'push'],
-	['docker', 'buildx', 'imagetools'],
-	['helm', 'registry', 'login'],
-	['helm', 'push'],
-	['zstd']
-];
+// What the jobs that hold a right may run beside it.
+interface GuardedRight {
+	permissions: readonly string[];
+	actions: readonly string[];
+	commands: readonly (readonly string[])[];
+}
+
+// A job that may write packages starts the programs that hand over what another job built, log in,
+// push, and tell the digest of what they pushed. Each comes with the runner, so that no code is
+// fetched or taken from the repository beside the token.
+const PUBLISHING: GuardedRight = {
+	permissions: ['packages'],
+	actions: ['actions/download-artifact', 'docker/login-action', 'docker/setup-buildx-action'],
+	commands: [
+		['docker', 'load'],
+		['docker', 'push'],
+		['docker', 'buildx', 'imagetools'],
+		['helm', 'registry', 'login'],
+		['helm', 'push'],
+		['zstd']
+	]
+};
+// A job that may take the workflow's identity, or keep a signature, starts no program: it takes what
+// it signs from another job, and has GitHub's own action sign it.
+const SIGNING: GuardedRight = {
+	permissions: ['id-token', 'attestations'],
+	actions: ['actions/download-artifact', 'actions/attest'],
+	commands: []
+};
 // Words that start no program of their own, or one that fetches and runs nothing.
 const HARMLESS_WORDS: ReadonlySet<string> = new Set([
 	'echo',
@@ -133,17 +147,25 @@ const CLAUSE_WORDS: ReadonlySet<string> = new Set([
 const ASSIGNMENT = /^[A-Za-z_]\w*=/u;
 
 export function findPublishersDoingMore(workflow: Workflow): string[] {
+	return findHoldersDoingMore(workflow, PUBLISHING);
+}
+
+export function findSignersDoingMore(workflow: Workflow): string[] {
+	return findHoldersDoingMore(workflow, SIGNING);
+}
+
+function findHoldersDoingMore(workflow: Workflow, right: GuardedRight): string[] {
 	const findings: string[] = [];
 	for (const [name, job] of Object.entries(workflow.jobs)) {
-		if (!mayWritePackages(job.permissions ?? workflow.permissions)) continue;
+		if (!holds(job.permissions ?? workflow.permissions, right)) continue;
 		if (job.uses !== undefined) findings.push(`${name} calls the workflow ${job.uses}`);
 		for (const step of job.steps ?? []) {
 			const action = step.uses?.split('@')[0];
-			if (action !== undefined && !PUBLISHING_ACTIONS.includes(action)) {
+			if (action !== undefined && !right.actions.includes(action)) {
 				findings.push(`${name} runs the action ${action}`);
 			}
 			for (const command of listCommands(step.run ?? '')) {
-				if (!isPublishingCommand(command)) {
+				if (!isAllowed(command, right.commands)) {
 					findings.push(`${name} runs ${command.slice(0, 3).join(' ')}`);
 				}
 			}
@@ -154,18 +176,16 @@ export function findPublishersDoingMore(workflow: Workflow): string[] {
 
 // Permissions that nothing declares are the repository's default, which a settings page may have
 // raised to write.
-function mayWritePackages(permissions: Workflow['permissions']): boolean {
+function holds(permissions: Workflow['permissions'], right: GuardedRight): boolean {
 	if (permissions === undefined) return true;
 	if (typeof permissions === 'string') return permissions === 'write-all';
-	return permissions['packages'] === 'write';
+	return right.permissions.some((permission) => permissions[permission] === 'write');
 }
 
-function isPublishingCommand(words: readonly string[]): boolean {
+function isAllowed(words: readonly string[], commands: GuardedRight['commands']): boolean {
 	const [first] = words;
 	if (first === undefined || HARMLESS_WORDS.has(first)) return true;
-	return PUBLISHING_COMMANDS.some((allowed) =>
-		allowed.every((word, index) => words[index] === word)
-	);
+	return commands.some((allowed) => allowed.every((word, index) => words[index] === word));
 }
 
 // The simple commands of a script, each as its words: the ones after a separator, and the ones

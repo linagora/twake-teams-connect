@@ -6,6 +6,36 @@ What the bridge admin and the platform do to run the bridge from its chart, next
 
 Each build of `main` publishes the image `ghcr.io/linagora/twake-teams-connect:sha-<X>` and the chart `oci://ghcr.io/linagora/twake-teams-connect`, version `0.1.0-sha-<X>`, where `<X>` is the first seven characters of the commit ([architecture.md](architecture.md#delivery)). A deployment pins both from one build: the chart's version `0.1.0-sha-<X>`, and `image.tag: sha-<X>` in the release's values. When production changes builds, `.github/deployed-images` names the new tags, which a weekly run scans for the advisories published since ([architecture.md](architecture.md#the-images-scan)).
 
+Main signs both. Before a deployment takes a build, or a platform copies it to its own registry, check that main's workflow made it, with the [GitHub CLI](https://cli.github.com) signed in and a session on ghcr.io (`docker login ghcr.io`):
+
+```bash
+image=ghcr.io/linagora/twake-teams-connect
+for tag in sha-<X> 0.1.0-sha-<X>; do
+  gh attestation verify "oci://$image:$tag" --repo linagora/twake-teams-connect \
+    --signer-workflow linagora/twake-teams-connect/.github/workflows/image.yml \
+    --source-ref refs/heads/main
+done
+docker buildx imagetools inspect "$image:sha-<X>" --format '{{.Manifest.Digest}}'
+```
+
+The check fails when nothing signs a tag's digest: do not deploy that build. The last line gives the image's digest, `image.digest` in the release's values: the cluster then runs the image you checked, whatever its tag names since. A copy keeps the digest, and with it the signature, when it copies the image as it is:
+
+```bash
+docker buildx imagetools create --prefer-index=false \
+  --tag <your registry>/twake-teams-connect:sha-<X> "$image@<the digest>"
+```
+
+A build older than the signature (2026-12-31, `docs/decisions.md`) has none, and its chart neither: a deployment that goes back to one cannot check it.
+
+The list of what the image holds, signed too, comes as CycloneDX JSON:
+
+```bash
+gh attestation verify "oci://$image:sha-<X>" --repo linagora/twake-teams-connect \
+  --signer-workflow linagora/twake-teams-connect/.github/workflows/image.yml \
+  --source-ref refs/heads/main --predicate-type https://cyclonedx.org/bom \
+  --format json --jq '.[0].verificationResult.statement.predicate'
+```
+
 The chart runs one bridge process at a time, as non-root, on a read-only root filesystem, and always with the Graph adapter.
 
 ## The platform's actions

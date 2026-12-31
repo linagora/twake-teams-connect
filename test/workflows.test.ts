@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	findPublishersDoingMore,
+	findSignersDoingMore,
 	findUncheckedDownloads,
 	findUnpinnedActions,
 	listRunScripts,
@@ -85,6 +86,14 @@ describe('the delivery workflows', () => {
 		expect(findings).toEqual([]);
 	});
 
+	it('give the right to sign only to a job that takes what it signs, and signs it', async () => {
+		const findings = [...(await readWorkflows())].flatMap(([file, text]) =>
+			findSignersDoingMore(readWorkflow(text)).map((finding) => `${file}: ${finding}`)
+		);
+
+		expect(findings).toEqual([]);
+	});
+
 	it('build, test and scan in the job image, which cannot write packages, and publish from it on main', async () => {
 		const workflow = readWorkflow(await readRepositoryFile('.github/workflows/image.yml'));
 		const image = jobOf(workflow, 'image');
@@ -112,6 +121,66 @@ describe('the delivery workflows', () => {
 		expect(loaded).toContain('"$RUNNER_TEMP/handover/image.tar.zst"');
 		expect(written).toContain('--version "0.1.0-sha-$commit"');
 		expect(loaded).toContain('twake-teams-connect-0.1.0-sha-$commit.tgz');
+	});
+
+	it('sign on main the image and the chart that the job publish pushed, by their digests', async () => {
+		const workflow = readWorkflow(await readRepositoryFile('.github/workflows/image.yml'));
+		const publish = jobOf(workflow, 'publish');
+		const sign = jobOf(workflow, 'sign');
+		const image = {
+			'subject-name': '${{ env.IMAGE }}',
+			'subject-digest': '${{ needs.publish.outputs.image }}'
+		};
+
+		expect(sign.permissions).toEqual({ 'id-token': 'write', attestations: 'write' });
+		expect(sign.needs).toBe('publish');
+		expect(sign.if).toBe("github.event_name == 'push'");
+		expect(publish.outputs).toEqual({
+			image: '${{ steps.image.outputs.digest }}',
+			chart: '${{ steps.chart.outputs.digest }}'
+		});
+		expect(
+			sign.steps
+				?.filter((step) => step.uses?.startsWith('actions/attest@'))
+				.map((step) => step.with)
+		).toEqual([
+			image,
+			{ ...image, 'sbom-path': '${{ runner.temp }}/components/components.cdx.json' },
+			{ ...image, 'subject-digest': '${{ needs.publish.outputs.chart }}' }
+		]);
+	});
+
+	it('sign the list of components that the scan of the same image wrote, before anything else runs', async () => {
+		const workflow = readWorkflow(await readRepositoryFile('.github/workflows/image.yml'));
+		const image = jobOf(workflow, 'image');
+		const sign = jobOf(workflow, 'sign');
+		const steps = image.steps ?? [];
+		const scan = steps.findIndex((step) => step.run?.startsWith('.github/scan-image.sh') === true);
+		const upload = findArtifactStep(image, 'actions/upload-artifact', 'components');
+		const download = findArtifactStep(sign, 'actions/download-artifact', 'components');
+
+		expect(steps[scan]?.run).toBe(
+			'.github/scan-image.sh "$BRIDGE_IMAGE" "$RUNNER_TEMP/scanned.cdx.json"'
+		);
+		expect(steps[scan + 1]?.run).toBe(
+			'.github/list-components.sh "$RUNNER_TEMP/scanned.cdx.json" "$RUNNER_TEMP/components/components.cdx.json"'
+		);
+		expect(steps[scan + 2]).toBe(upload);
+		expect(upload?.with?.['path']).toBe('${{ runner.temp }}/components');
+		expect(download?.with?.['path']).toBe('${{ runner.temp }}/components');
+	});
+
+	it('check each week that main built and signed the images that production runs, then scan them', async () => {
+		const workflow = readWorkflow(await readRepositoryFile('.github/workflows/deployed-image.yml'));
+		const script = listRunScripts(workflow).join('\n');
+		const verified = script.indexOf('gh attestation verify "oci://$image"');
+		const scanned = script.indexOf('.github/scan-image.sh "$IMAGE:$tag"');
+
+		expect(verified).toBeGreaterThan(-1);
+		expect(scanned).toBeGreaterThan(verified);
+		expect(script).toContain(
+			'--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/image.yml" --source-ref refs/heads/main'
+		);
 	});
 });
 
@@ -220,6 +289,37 @@ describe('the checks of the delivery workflows', () => {
 			'publish runs docker run --rm'
 		]);
 		expect(more('      - run: echo "$(npm pack)"')).toEqual([expect.stringContaining('npm pack')]);
+	});
+
+	it('see a job with the right to sign that runs a command, or an action other than the download and the signature', () => {
+		const signer = (permission: string, steps: string): Workflow =>
+			readWorkflow(
+				[
+					'jobs:',
+					'  sign:',
+					'    permissions:',
+					`      ${permission}: write`,
+					'    steps:',
+					steps
+				].join('\n')
+			);
+		const signs = [
+			`      - uses: actions/download-artifact@${'d'.repeat(40)} # v4`,
+			`      - uses: actions/attest@${'e'.repeat(40)} # v4`
+		].join('\n');
+
+		for (const permission of ['id-token', 'attestations']) {
+			expect(findSignersDoingMore(signer(permission, signs))).toEqual([]);
+			expect(findSignersDoingMore(signer(permission, `${signs}\n      - run: npm ci`))).toEqual([
+				'sign runs npm ci'
+			]);
+			expect(
+				findSignersDoingMore(
+					signer(permission, `${signs}\n      - uses: actions/checkout@${'f'.repeat(40)} # v4`)
+				)
+			).toEqual(['sign runs the action actions/checkout']);
+		}
+		expect(findSignersDoingMore(signer('packages', '      - run: docker push x'))).toEqual([]);
 	});
 
 	it('leave a job without the right to write packages free to run what it needs', () => {

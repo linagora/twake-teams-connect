@@ -73,9 +73,20 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # An image with a known high or critical vulnerability that has a fix goes no further. The scan
-      # comes before the registry's login, so that the scanner never holds it.
-      - run: .github/scan-image.sh "$BRIDGE_IMAGE"
+      # An image with a known high or critical vulnerability that has a fix goes no further. What the
+      # scanner read in it makes the list of its components, which leaves this job before the
+      # repository's dependencies run in it. A pull request makes the list too, so that it shows at
+      # once that main can sign it.
+      - run: .github/scan-image.sh "$BRIDGE_IMAGE" "$RUNNER_TEMP/scanned.cdx.json"
+      - run: .github/list-components.sh "$RUNNER_TEMP/scanned.cdx.json" "$RUNNER_TEMP/components/components.cdx.json"
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: components
+          path: ${{ runner.temp }}/components
+          if-no-files-found: error
+          # The job that signs may run again within the week, after an outage of what it calls.
+          retention-days: 7
       # The stack runs the image just built, and fails rather than pull one from the registry.
       - run: docker compose pull postgres synapse
       - run: docker compose up --no-build --pull never --detach --wait --wait-timeout 300
@@ -163,7 +174,8 @@ jobs:
 
   # The only job that may write a package. It runs what the job above handed over, the registry's
   # login and the pushes, and nothing else: it fetches no tool, and runs no code of the repository
-  # beside its token (test/workflows.test.ts). It pushes the image, then the chart that names it.
+  # beside its token (test/workflows.test.ts). It pushes the image, then the chart that names it, and
+  # tells the job below the digests of the two.
   publish:
     needs: image
     if: github.event_name == 'push'
@@ -171,6 +183,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       packages: write
+    outputs:
+      image: ${{ steps.image.outputs.digest }}
+      chart: ${{ steps.chart.outputs.digest }}
     defaults:
       run:
         shell: bash
@@ -185,10 +200,58 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: docker push --all-tags "$IMAGE"
-      - env:
+      # Each digest comes from the client that pushed, and not from a tag read back, which may have
+      # moved since. The two tags name one image, and so one digest.
+      - id: image
+        run: |
+          if ! pushed=$(docker push --all-tags "$IMAGE"); then
+            echo "$pushed"
+            exit 1
+          fi
+          echo "$pushed"
+          pushed=${pushed##*sha256:}
+          echo "digest=sha256:${pushed%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
+      - id: chart
+        env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           commit="${GITHUB_SHA::7}"
           helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
-          helm push "$RUNNER_TEMP/handover/twake-teams-connect-0.1.0-sha-$commit.tgz" oci://ghcr.io/linagora
+          if ! pushed=$(helm push "$RUNNER_TEMP/handover/twake-teams-connect-0.1.0-sha-$commit.tgz" \
+            oci://ghcr.io/linagora 2>&1); then
+            echo "$pushed"
+            exit 1
+          fi
+          echo "$pushed"
+          echo "digest=sha256:${pushed##*sha256:}" >> "$GITHUB_OUTPUT"
+
+  # The only job that may sign. GitHub's own action signs what publish pushed, by its digest: that
+  # this workflow made the image and the chart, of which commit, and the list of what the image
+  # holds. The signature needs no key, since the workflow's own identity stands for one. The job
+  # starts no program and holds no right on the packages (test/workflows.test.ts).
+  sign:
+    needs: publish
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: components
+          path: ${{ runner.temp }}/components
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.publish.outputs.image }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.publish.outputs.image }}
+          sbom-path: ${{ runner.temp }}/components/components.cdx.json
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.publish.outputs.chart }}

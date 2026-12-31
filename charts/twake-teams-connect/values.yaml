@@ -6,6 +6,9 @@ image:
   repository: ghcr.io/linagora/twake-teams-connect
   # Defaults to the chart's appVersion: a chart CI publishes names the image of its own commit.
   tag: ''
+  # The image's digest, sha256: and 64 hexadecimal digits, once its signature is checked: the pods
+  # then run that very image, whatever its tag names since (docs/deploy.md, The build).
+  digest: ''
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
