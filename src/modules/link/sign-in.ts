@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt, notInArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 
 import type { Tenant } from '../../config.js';
@@ -33,6 +33,9 @@ import {
 import { openLinkPeriod } from './periods.js';
 import { sealRefreshToken } from './refresh-token.js';
 import { links, pendingSignIns, signInUrls } from './schema.js';
+
+// The visits of sign-in URLs kept at once of one internal user for one tenant.
+const MOST_PENDING_SIGN_INS = 20;
 
 export interface SignInRoutesDeps {
 	readonly database: DatabaseHandle;
@@ -182,6 +185,7 @@ async function startSignIn(deps: SignInRoutesDeps, token: string): Promise<Start
 			keyId: sealed.keyId,
 			expiresAt: new Date(Date.now() + deps.signInTimeoutMs)
 		});
+		await forgetOldestVisits(tx, user.matrixUserId, tenant.id);
 	});
 	return {
 		kind: 'started',
@@ -194,6 +198,29 @@ async function startSignIn(deps: SignInRoutesDeps, token: string): Promise<Start
 			redirectUri: deps.redirectUri
 		})
 	};
+}
+
+// A URL opens a sign-in at each visit, so that whoever holds one could store as many as they like:
+// the visits of one internal user for one tenant are kept up to MOST_PENDING_SIGN_INS, the oldest
+// forgotten first, whose sign-in then answers as one that expired.
+async function forgetOldestVisits(
+	tx: DatabaseTransaction,
+	matrixUserId: string,
+	tenantId: string
+): Promise<void> {
+	const isOfOwner = and(
+		eq(pendingSignIns.matrixUserId, matrixUserId),
+		eq(pendingSignIns.tenantId, tenantId)
+	);
+	const latest = tx
+		.select({ stateHash: pendingSignIns.stateHash })
+		.from(pendingSignIns)
+		.where(isOfOwner)
+		.orderBy(desc(pendingSignIns.expiresAt))
+		.limit(MOST_PENDING_SIGN_INS);
+	await tx
+		.delete(pendingSignIns)
+		.where(and(isOfOwner, notInArray(pendingSignIns.stateHash, latest)));
 }
 
 interface CallbackIds {

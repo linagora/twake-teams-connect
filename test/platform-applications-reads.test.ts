@@ -31,7 +31,7 @@ import {
 import {
 	failConnection,
 	saveAssignedAccount,
-	saveLink,
+	saveBridgeLink,
 	saveTenantSetup,
 	setBridgeState
 } from './harness/postgres.js';
@@ -362,15 +362,14 @@ describe('what Twake Pro and the Twake dashboard read of the platform', () => {
 		});
 		// An internal user makes a link by signing in at Microsoft, which no test does: two are in the
 		// bridge's database as they would be.
-		const database = `teamsconnect_${acme}`;
-		await saveLink(inject('postgresAdminUrl'), database, {
+		await saveBridgeLink(platform, inject('postgresAdminUrl'), acme, {
 			matrixUserId: '@adam:acme.example.com',
 			tenantId: ACME_HOME.id,
 			kind: 'licensed',
 			teamsUserId: randomUUID(),
 			brokenAt: null
 		});
-		await saveLink(inject('postgresAdminUrl'), database, {
+		await saveBridgeLink(platform, inject('postgresAdminUrl'), acme, {
 			matrixUserId: '@mia:acme.example.com',
 			tenantId: STARK.id,
 			kind: 'guest',

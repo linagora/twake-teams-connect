@@ -4,7 +4,7 @@ import type { FakeOrganization as FakeDirectoryOrganization } from '../harness/f
 import type { FakePerson } from '../harness/fake-sso.js';
 import type { FakeOrganization } from '../harness/fake-workplace.js';
 import type { RunningPlatform } from '../harness/platform.js';
-import { saveLink } from '../harness/postgres.js';
+import { saveBridgeLink } from '../harness/postgres.js';
 
 // The organization whose allowlist the console's journeys keep: Umbrella Industries, whose bridge
 // runs with its home tenant and a partner tenant, against a homeserver that lets the bridge get
@@ -203,16 +203,15 @@ export async function seedAllowlistOrganization(deps: AllowlistOrganizationDeps)
 	if (listed.status !== 200) {
 		throw new Error(`The platform did not take the allowlist: ${JSON.stringify(listed)}`);
 	}
-	const database = `teamsconnect_${bridge.data.id}`;
 	const hugo = makeMatrixUserId(PEOPLE.hugo);
-	await saveLink(deps.postgresAdminUrl, database, {
+	await saveBridgeLink(platform, deps.postgresAdminUrl, bridge.data.id, {
 		matrixUserId: hugo,
 		tenantId: HOME_TENANT.id,
 		kind: 'licensed',
 		teamsUserId: 'hugo-home-account',
 		brokenAt: null
 	});
-	await saveLink(deps.postgresAdminUrl, database, {
+	await saveBridgeLink(platform, deps.postgresAdminUrl, bridge.data.id, {
 		matrixUserId: hugo,
 		tenantId: PARTNER_TENANT.id,
 		kind: 'guest',

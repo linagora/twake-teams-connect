@@ -11,7 +11,7 @@ import { registerClientRoutes, type ClientRoute } from '../../client-routes.js';
 import { fetchOpenIdTokenOwner } from '../../homeserver/openid.js';
 import type { TeamsAppAdapter, TeamsTokenCheck } from '../../product/port.js';
 import type { TenantRegistry } from '../tenant-registry/registry.js';
-import { endPairings } from './end.js';
+import { countAndLogEnds, endPairings, eraseOldestPairings, type EndedPairing } from './end.js';
 import { pairings } from './schema.js';
 
 // The app id of the notification service's pushers (spec #188).
@@ -34,6 +34,8 @@ type PairingResult =
 			readonly pairingId: string;
 			readonly tenantId: string;
 			readonly pushkey: string;
+			// The oldest pairings of the same Teams user, which the new one took the place of.
+			readonly ended: readonly EndedPairing[];
 	  }
 	| {
 			readonly outcome: 'teams_token_refused';
@@ -89,6 +91,7 @@ function makePairingRoute(deps: PairingRoutesDeps): ClientRoute {
 			const result = await pair(request.body, deps);
 			countAndLog(deps, request.id, result);
 			if (result.outcome !== 'made') return reply.code(STATUSES[result.outcome]).send();
+			countAndLogEnds(deps, result.ended, 'too_many');
 			return reply.code(STATUSES.made).send({
 				app_id: PUSHER_APP_ID,
 				pushkey: result.pushkey,
@@ -163,7 +166,8 @@ async function pair(body: unknown, deps: PairingRoutesDeps): Promise<PairingResu
 			.values({ matrixUserId, tenantId, teamsUserId, pushkeyHash: hashToken(pushkey) })
 			.returning({ id: pairings.id });
 		if (made === undefined) throw new Error('The pairing was not stored');
-		return { outcome: 'made', pairingId: made.id, tenantId, pushkey };
+		const ended = await eraseOldestPairings(tx, deps.registry, { tenantId, teamsUserId });
+		return { outcome: 'made', pairingId: made.id, tenantId, pushkey, ended };
 	});
 }
 

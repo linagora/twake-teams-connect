@@ -43,6 +43,7 @@ import { makeLinkBreakingAdapter } from './modules/link/breaking-adapter.js';
 import { makeLinkCommands } from './modules/link/commands.js';
 import { fetchLinkCounts } from './modules/link/counts.js';
 import { makeRedirectUri, registerSignInRoutes } from './modules/link/sign-in.js';
+import { ensureKeyOpensLinks } from './modules/link/token-key.js';
 import { makeMemberChangeHandler } from './modules/member-changes/handlers.js';
 import { makeMemberChangeWorker } from './modules/member-changes/worker.js';
 import { queueBridgeRemoval } from './modules/removal/bridge-removal.js';
@@ -82,6 +83,9 @@ const MIGRATION_HISTORY: MigrationHistory = {
 async function start(config: Config, logger: Logger): Promise<void> {
 	const database = connectDatabase(config.databaseUrl);
 	await migrateUnderLock(database, MIGRATION_HISTORY);
+	const secretBox = makeSecretBox(config.tokenEncryptionKey);
+	// A bridge that is being removed ends its links, whatever key sealed them.
+	if (!config.isBeingRemoved) await ensureKeyOpensLinks({ database, secretBox, logger });
 	const metrics = makeMetrics();
 	const gateway = makeHomeserverGateway(config);
 	const stuckAfterMs = config.workerStuckMs;
@@ -106,7 +110,6 @@ async function start(config: Config, logger: Logger): Promise<void> {
 		retryMs: config.homeserverOutboxRetryMs
 	});
 	const product = makeProductSide(config, logger);
-	const secretBox = makeSecretBox(config.tokenEncryptionKey);
 	const linkNotices = {
 		publicUrl: config.publicUrl,
 		findTenantName: (tenantId: string) => allowlist.findTenant(tenantId)?.name ?? tenantId,

@@ -65,7 +65,7 @@ describe('the migrations', () => {
 			teamsUserId: randomUUID(),
 			linkedAt: new Date('2026-11-02T08:00:00Z')
 		};
-		const linkId = await saveOlderLink(url, link);
+		const linkId = await saveOlderLink(url, link, teams.encryptionKey);
 
 		const bridge = await startBridge(
 			{ ...makeStandaloneEnv(url), ...makeTeamsEnv(teams) },
@@ -91,12 +91,16 @@ describe('the migrations', () => {
 		const teams = makeTestTeams(['alice']);
 		const [entry] = teams.allowlist;
 		if (entry === undefined) throw new Error('No allowlist entry');
-		const linkId = await saveOlderLink(url, {
-			matrixUserId: entry.matrixUserId,
-			tenantId: teams.partner.id,
-			teamsUserId: randomUUID(),
-			linkedAt: new Date('2026-11-02T08:00:00Z')
-		});
+		const linkId = await saveOlderLink(
+			url,
+			{
+				matrixUserId: entry.matrixUserId,
+				tenantId: teams.partner.id,
+				teamsUserId: randomUUID(),
+				linkedAt: new Date('2026-11-02T08:00:00Z')
+			},
+			teams.encryptionKey
+		);
 		await saveOlderChatRequest(url, {
 			linkId,
 			matrixUserId: entry.matrixUserId,
