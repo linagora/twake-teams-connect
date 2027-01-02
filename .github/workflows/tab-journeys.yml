@@ -1,0 +1,92 @@
+name: tab journeys
+
+# The journeys of the Teams tab on a released version of Twake Chat, before the tab moves to it. They
+# live in linagora/twake-space-chat (e2e/tests/teams-tab.e2e.ts), whose nightly suite reaches its
+# time limit before them: that repository is checked out at the version's tag, and its client built.
+on:
+  push:
+    branches: [chore/tab-journeys]
+
+permissions:
+  contents: read
+
+env:
+  VERSION: 0.38.0
+
+jobs:
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: linagora/twake-space-chat
+          ref: v${{ env.VERSION }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - run: git log -1 --format='%H %cI %s'
+      - run: npm ci
+      - run: npm ci --prefix e2e
+      - run: npx --prefix e2e playwright-core install --with-deps chromium
+      - run: npm run build
+      # Postgres, the identity provider, Synapse and the people of the journeys: that repository's own
+      # script, cut before ToM, the calls and the assistants, which these journeys do not use.
+      - name: Start the homeserver
+        run: |
+          sed '/^# The model of the demo bot/,$d' e2e/scripts/start.sh > e2e/scripts/start-homeserver.sh
+          grep -q '^register_user tomadmin' e2e/scripts/start-homeserver.sh
+          bash e2e/scripts/start-homeserver.sh
+      # Not the image's nginx: its policy lets Teams alone frame the client, and the journeys play
+      # Teams from the client's own address.
+      - name: Serve the client
+        run: |
+          cat > "$RUNNER_TEMP/serve.mjs" <<'EOF'
+          import { createServer } from 'node:http';
+          import { readFile, stat } from 'node:fs/promises';
+          import { extname, join, normalize } from 'node:path';
+          const [root] = process.argv.slice(2);
+          const types = {
+            '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript',
+            '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml',
+            '.wasm': 'application/wasm', '.woff2': 'font/woff2',
+          };
+          createServer(async (request, response) => {
+            const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname));
+            if (path === '/.env.js') {
+              response.writeHead(200, { 'content-type': 'text/javascript' });
+              response.end("window.HOMESERVER_URL = 'http://127.0.0.1:8008'");
+              return;
+            }
+            const isFile = await stat(join(root, path)).then((found) => found.isFile(), () => false);
+            if (!isFile && extname(path)) {
+              response.writeHead(404).end();
+              return;
+            }
+            const file = join(root, isFile ? path : 'index.html');
+            const type = types[extname(file)] ?? 'application/octet-stream';
+            response.writeHead(200, { 'cache-control': 'no-store', 'content-type': type });
+            response.end(await readFile(file));
+          }).listen(3100, '127.0.0.1');
+          EOF
+          nohup node "$RUNNER_TEMP/serve.mjs" "$PWD/dist" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:3100/
+          cat dist/version.json
+      - name: Play the journeys
+        working-directory: e2e
+        run: npx e2e run tests/teams-tab.e2e.ts --workers 1 --reporter list
+        env:
+          DO_NOT_TRACK: '1'
+          E2E_APP_URL: http://127.0.0.1:3100
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tab-journeys
+          path: e2e/.e2e/
+          include-hidden-files: true
+          retention-days: 7
