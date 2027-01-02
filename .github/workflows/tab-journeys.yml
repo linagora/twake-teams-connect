@@ -10,18 +10,30 @@ on:
 permissions:
   contents: read
 
-env:
-  VERSION: 0.38.0
-
 jobs:
+  # A trial: one journey of twelve fails on v0.38.0. Does it pass before the release (9c4146c2, which
+  # merged the tab), with the early start of the worker guarded, and when the worker stays silent?
   journeys:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before, ref: 9c4146c2d8cb20f1ae3968bc97472de0b56c67b7, options: '' }
+          - { name: guarded, ref: v0.38.0, options: '' }
+          - { name: silent, ref: v0.38.0, options: '--grep "did not start"' }
+          - {
+              name: silent before,
+              ref: 9c4146c2d8cb20f1ae3968bc97472de0b56c67b7,
+              options: '--grep "did not start"'
+            }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: linagora/twake-space-chat
-          ref: v${{ env.VERSION }}
+          ref: ${{ matrix.ref }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -31,6 +43,43 @@ jobs:
             package-lock.json
             e2e/package-lock.json
       - run: git log -1 --format='%H %cI %s'
+      - name: Change the client or the journey
+        if: matrix.name != 'before'
+        env:
+          CHANGE: ${{ matrix.name }}
+        run: |
+          cat > "$RUNNER_TEMP/change.mjs" <<'EOF'
+          import { readFile, writeFile } from 'node:fs/promises';
+          async function change(path, pairs) {
+            let text = await readFile(path, 'utf8');
+            for (const [old, next] of pairs) {
+              if (text.split(old).length !== 2) throw new Error(`${path}: not once: ${old}`);
+              text = text.replace(old, () => next);
+            }
+            await writeFile(path, text);
+          }
+          if (process.env.CHANGE === 'guarded') {
+            await change('src/app/main.tsx', [
+              [
+                '\n  connectSharedSession()\n',
+                '\n  try {\n    connectSharedSession()\n  } catch {\n    // asked again by the session\n  }\n',
+              ],
+            ]);
+          } else {
+            await change('e2e/tests/teams-tab.e2e.ts', [
+              [
+                "constructor() {\n          throw new Error('no worker')\n        }",
+                'port = new MessageChannel().port1',
+              ],
+              [
+                "  await expect(tab.getByRole('alert')).toContainText(\n    'The chat could not start',\n    { timeout: 30_000 }\n  )\n  await tab.getByRole('button', { name: 'Reload' }).click()\n\n  await expect(tab.getByTestId('room-list')).toBeVisible({ timeout: 30_000 })",
+                "  await expect(tab.getByTestId('room-list')).toBeVisible({ timeout: 90_000 })",
+              ],
+            ]);
+          }
+          EOF
+          node "$RUNNER_TEMP/change.mjs"
+          git diff
       - run: npm ci
       - run: npm ci --prefix e2e
       - run: npx --prefix e2e playwright-core install --with-deps chromium
@@ -79,14 +128,14 @@ jobs:
           cat dist/version.json
       - name: Play the journeys
         working-directory: e2e
-        run: npx e2e run tests/teams-tab.e2e.ts --workers 1 --reporter list
+        run: npx e2e run tests/teams-tab.e2e.ts --workers 1 --reporter list ${{ matrix.options }}
         env:
           DO_NOT_TRACK: '1'
           E2E_APP_URL: http://127.0.0.1:3100
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: tab-journeys
+          name: tab-journeys-${{ strategy.job-index }}
           path: e2e/.e2e/
           include-hidden-files: true
           retention-days: 7
